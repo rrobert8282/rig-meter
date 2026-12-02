@@ -1,3 +1,4 @@
+pub mod agents_page;
 pub mod chart;
 pub mod collectors;
 pub mod config;
@@ -7,6 +8,7 @@ pub mod live;
 pub mod sample;
 pub mod status;
 pub mod ui_bridge;
+pub mod usage;
 
 /// The Rust types Slint generates from `ui/`.
 #[allow(clippy::all)]

@@ -3559,11 +3559,13 @@ dependencies = [
 name = "rig-meter"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "diesel",
  "diesel_migrations",
  "dirs",
  "libsqlite3-sys",
  "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "sysinfo",

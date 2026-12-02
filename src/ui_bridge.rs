@@ -1,6 +1,7 @@
 //! Feeds the window: once a second it drains the collector's batches and fills the visible page.
-//! The only module that knows Slint's generated types.
+//! With `agents_page`, the only code that knows Slint's generated types.
 
+use crate::agents_page::AgentsPage;
 use crate::config::Config;
 use crate::live::{Live, WINDOW};
 use crate::sample::Sample;
@@ -16,6 +17,9 @@ use std::time::Duration;
 const OVERVIEW: i32 = 0;
 const CPU: i32 = 1;
 const MEMORY_STORAGE: i32 = 2;
+const AGENTS: i32 = 7;
+/// The Agents page reads the database, which only changes every few seconds.
+const AGENTS_EVERY_TICKS: u32 = 5;
 const MB: f64 = 1_048_576.0;
 const GB: f64 = 1_073_741_824.0;
 const NO_VALUE: &str = "—";
@@ -24,14 +28,23 @@ struct State {
     live: Live,
     samples: Receiver<Vec<Sample>>,
     config: Config,
+    agents: AgentsPage,
+    ticks: u32,
 }
 
 /// Updates the window until the returned timer is dropped.
-pub fn start(window: &AppWindow, samples: Receiver<Vec<Sample>>, config: Config) -> Timer {
+pub fn start(
+    window: &AppWindow,
+    samples: Receiver<Vec<Sample>>,
+    config: Config,
+    agents: AgentsPage,
+) -> Timer {
     let state = Rc::new(RefCell::new(State {
         live: Live::default(),
         samples,
         config,
+        agents,
+        ticks: 0,
     }));
 
     // Fill a newly opened page right away instead of on the next tick.
@@ -40,7 +53,27 @@ pub fn start(window: &AppWindow, samples: Receiver<Vec<Sample>>, config: Config)
         let window = window.as_weak();
         move || {
             if let Some(window) = window.upgrade() {
-                show(&window, &state.borrow());
+                show(&window, &mut state.borrow_mut());
+            }
+        }
+    });
+
+    window.on_agents_changed({
+        let state = state.clone();
+        let window = window.as_weak();
+        move || {
+            if let Some(window) = window.upgrade() {
+                state.borrow_mut().agents.refresh(&window);
+            }
+        }
+    });
+
+    window.on_agents_sort({
+        let state = state.clone();
+        let window = window.as_weak();
+        move |column| {
+            if let Some(window) = window.upgrade() {
+                state.borrow_mut().agents.sort_by(&window, column as usize);
             }
         }
     });
@@ -50,12 +83,18 @@ pub fn start(window: &AppWindow, samples: Receiver<Vec<Sample>>, config: Config)
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         let mut guard = state.borrow_mut();
         let state = &mut *guard;
+        state.ticks = state.ticks.wrapping_add(1);
         let mut received = false;
         for batch in state.samples.try_iter() {
             state.live.push(batch);
             received = true;
         }
-        if let Some(window) = window.upgrade().filter(|_| received) {
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        let on_agents = window.get_current_page() == AGENTS;
+        if (on_agents && state.ticks.is_multiple_of(AGENTS_EVERY_TICKS)) || (!on_agents && received)
+        {
             show(&window, state);
         }
     });
@@ -63,7 +102,7 @@ pub fn start(window: &AppWindow, samples: Receiver<Vec<Sample>>, config: Config)
 }
 
 /// Only the visible page is built: hidden charts would cost CPU for nothing.
-fn show(window: &AppWindow, state: &State) {
+fn show(window: &AppWindow, state: &mut State) {
     let live = &state.live;
     match window.get_current_page() {
         OVERVIEW => {
@@ -74,6 +113,7 @@ fn show(window: &AppWindow, state: &State) {
         }
         CPU => show_cpu(window, live),
         MEMORY_STORAGE => show_memory_storage(window, live, &state.config),
+        AGENTS => state.agents.refresh(window),
         _ => {}
     }
 }
@@ -335,7 +375,7 @@ fn or_dash(value: Option<String>) -> SharedString {
 }
 
 /// Updates a list in place so Slint keeps its elements instead of rebuilding them every second.
-fn set_list<T: Clone + PartialEq + 'static>(
+pub fn set_list<T: Clone + PartialEq + 'static>(
     current: ModelRc<T>,
     items: Vec<T>,
     replace: impl FnOnce(ModelRc<T>),

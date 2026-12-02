@@ -17,3 +17,22 @@ pub struct Rollup {
     pub avg: f64,
     pub max: f64,
 }
+
+/// One Claude API request or one Qwen tool call.
+#[derive(Debug, Clone, PartialEq, Insertable)]
+#[diesel(table_name = super::schema::usage_records)]
+pub struct UsageRecord {
+    pub dedupe_key: String,
+    pub ts: i64,
+    pub agent: String,
+    pub project: String,
+    pub session: Option<String>,
+    pub model: String,
+    pub tool: Option<String>,
+    pub input: i64,
+    pub cache_write: i64,
+    pub cache_read: i64,
+    pub output: i64,
+    pub ok: Option<bool>,
+    pub returned_chars: i64,
+}

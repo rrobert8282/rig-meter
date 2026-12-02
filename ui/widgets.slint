@@ -1,3 +1,4 @@
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
 export struct Tile {
@@ -243,5 +244,218 @@ export component Legend inherits HorizontalLayout {
         text: root.label;
         color: Theme.text-muted;
         font-size: 12px;
+    }
+}
+
+// A rounded toggle button, for range pickers and switches.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 30px;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: selected ? Theme.border : transparent;
+    background: selected ? Theme.surface-raised : touch.has-hover ? Theme.surface-raised.transparentize(50%) : transparent;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.text : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A number with a coloured edge, for totals without a chart.
+export component StatCard inherits Card {
+    in property <Tile> tile;
+    in property <color> accent;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Rectangle {
+            width: 3px;
+            border-radius: 1.5px;
+            background: root.accent;
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+
+            Text {
+                text: root.tile.title;
+                color: Theme.text-muted;
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: root.tile.value;
+                color: Theme.text;
+                font-size: 24px;
+                font-weight: 600;
+            }
+
+            Text {
+                text: root.tile.detail;
+                color: Theme.text-muted;
+            }
+        }
+    }
+}
+
+// Parts are fractions of the tallest bar, stacked bottom to top in this order.
+export struct DayBar {
+    label: string,
+    claude-input: float,
+    claude-output: float,
+    cache-read: float,
+    qwen-output: float,
+}
+
+export component StackedBars inherits HorizontalLayout {
+    in property <[DayBar]> days;
+
+    spacing: 3px;
+
+    for day in root.days: VerticalLayout {
+        spacing: 4px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 2px;
+            background: Theme.surface-raised.transparentize(60%);
+
+            Rectangle {
+                x: 0;
+                width: parent.width;
+                y: parent.height * (1 - day.claude-input);
+                height: parent.height * day.claude-input;
+                background: Theme.claude.transparentize(55%);
+            }
+
+            Rectangle {
+                x: 0;
+                width: parent.width;
+                y: parent.height * (1 - day.claude-input - day.claude-output);
+                height: parent.height * day.claude-output;
+                background: Theme.claude;
+            }
+
+            Rectangle {
+                x: 0;
+                width: parent.width;
+                y: parent.height * (1 - day.claude-input - day.claude-output - day.cache-read);
+                height: parent.height * day.cache-read;
+                background: Theme.text-muted.transparentize(60%);
+            }
+
+            Rectangle {
+                x: 0;
+                width: parent.width;
+                y: parent.height * (1 - day.claude-input - day.claude-output - day.cache-read - day.qwen-output);
+                height: parent.height * day.qwen-output;
+                background: Theme.qwen;
+            }
+        }
+
+        Text {
+            height: 14px;
+            text: day.label;
+            color: Theme.text-muted;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export struct UsageRow {
+    cells: [string],
+}
+
+// Columns split the width by their shares (stretch with no preferred width, so cell text can't push them around);
+// numbers are right-aligned.
+export component UsageTable inherits VerticalLayout {
+    in property <[UsageRow]> rows;
+    in property <int> sort-column;
+    in property <bool> sort-ascending;
+    callback sort(int);
+
+    property <[string]> titles: ["When", "Project", "Agent", "Model", "Requests", "Input", "Cache read", "Output", "Qwen ok"];
+    property <[float]> shares: [1.5, 1.6, 1.4, 1.8, 0.9, 0.9, 1.0, 0.9, 0.8];
+    property <int> first-number-column: 4;
+
+    HorizontalLayout {
+        height: 32px;
+        padding-left: 8px;
+        // Lines the header up with the rows, which leave room for the scroll bar.
+        padding-right: 16px;
+
+        for title[i] in root.titles: Rectangle {
+            horizontal-stretch: root.shares[i];
+            min-width: 0;
+            preferred-width: 0;
+
+            Text {
+                x: 0;
+                width: parent.width - 10px;
+                height: parent.height;
+                text: title + (i == root.sort-column ? (root.sort-ascending ? "  ↑" : "  ↓") : "");
+                color: i == root.sort-column ? Theme.text : Theme.text-muted;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-alignment: i >= root.first-number-column ? right : left;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.sort(i);
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+
+    ListView {
+        vertical-stretch: 1;
+
+        for row in root.rows: HorizontalLayout {
+            height: 30px;
+            padding-left: 8px;
+
+            for cell[i] in row.cells: Rectangle {
+                horizontal-stretch: root.shares[i];
+                min-width: 0;
+                preferred-width: 0;
+
+                Text {
+                    x: 0;
+                    width: parent.width - 10px;
+                    height: parent.height;
+                    text: cell;
+                    color: i == 0 ? Theme.text-muted : Theme.text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-alignment: i >= root.first-number-column ? right : left;
+                }
+            }
+        }
     }
 }

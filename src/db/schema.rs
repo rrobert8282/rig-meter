@@ -35,8 +35,41 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    source_offsets (path) {
+        path -> Text,
+        byte_offset -> BigInt,
+    }
+}
+
+diesel::table! {
+    usage_records (id) {
+        id -> Integer,
+        dedupe_key -> Text,
+        ts -> BigInt,
+        agent -> Text,
+        project -> Text,
+        session -> Nullable<Text>,
+        model -> Text,
+        tool -> Nullable<Text>,
+        input -> BigInt,
+        cache_write -> BigInt,
+        cache_read -> BigInt,
+        output -> BigInt,
+        ok -> Nullable<Bool>,
+        returned_chars -> BigInt,
+    }
+}
+
 diesel::joinable!(samples -> metrics (metric_id));
 diesel::joinable!(samples_1h -> metrics (metric_id));
 diesel::joinable!(samples_1m -> metrics (metric_id));
 
-diesel::allow_tables_to_appear_in_same_query!(metrics, samples, samples_1h, samples_1m,);
+diesel::allow_tables_to_appear_in_same_query!(
+    metrics,
+    samples,
+    samples_1h,
+    samples_1m,
+    source_offsets,
+    usage_records,
+);

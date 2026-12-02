@@ -1,8 +1,9 @@
+import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Bar, Fact, Tile } from "widgets.slint";
-import { CpuPage, MemoryStoragePage, OverviewPage } from "pages.slint";
+import { Bar, DayBar, Fact, Tile, UsageRow } from "widgets.slint";
+import { AgentsPage, CpuPage, MemoryStoragePage, OverviewPage } from "pages.slint";
 
-export { Bar, Fact, Tile }
+export { Bar, DayBar, Fact, Tile, UsageRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -63,6 +64,19 @@ export component AppWindow inherits Window {
     in property <string> disk-write-line;
     in property <[Fact]> disk-facts;
 
+    in-out property <int> agents-range: 1;
+    in property <[string]> agents-projects;
+    in-out property <int> agents-project: 0;
+    in-out property <bool> agents-cache-reads: false;
+    in property <[Tile]> agents-tiles;
+    in property <[DayBar]> agents-days;
+    in property <[UsageRow]> agents-rows;
+    in property <int> agents-sort-column: 0;
+    in property <bool> agents-sort-ascending: false;
+    in property <string> agents-note;
+    callback agents-changed();
+    callback agents-sort(int);
+
     title: "rig-meter";
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -70,6 +84,11 @@ export component AppWindow inherits Window {
     min-height: 600px;
     background: Theme.background;
     default-font-size: Theme.font-size;
+
+    // The standard widgets (project picker, table scroll bar) follow this, not Windows' app theme.
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
 
     HorizontalLayout {
         Rectangle {
@@ -152,7 +171,27 @@ export component AppWindow inherits Window {
                 disk-facts: root.disk-facts;
             }
 
-            if root.current-page > 2: Text {
+            if root.current-page == 7: AgentsPage {
+                vertical-stretch: 1;
+                range <=> root.agents-range;
+                projects: root.agents-projects;
+                project <=> root.agents-project;
+                cache-reads <=> root.agents-cache-reads;
+                tiles: root.agents-tiles;
+                days: root.agents-days;
+                rows: root.agents-rows;
+                sort-column: root.agents-sort-column;
+                sort-ascending: root.agents-sort-ascending;
+                note: root.agents-note;
+                changed => {
+                    root.agents-changed();
+                }
+                sort(column) => {
+                    root.agents-sort(column);
+                }
+            }
+
+            if root.current-page > 2 && root.current-page < 7: Text {
                 vertical-stretch: 1;
                 text: "Arrives in a later phase.";
                 color: Theme.text-muted;

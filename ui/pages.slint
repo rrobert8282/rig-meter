@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { Bar, Card, ColumnBar, BarRow, Fact, FactList, Legend, LineChart, Tile, TileView } from "widgets.slint";
+import { ComboBox } from "std-widgets.slint";
+import { Bar, Card, ColumnBar, BarRow, DayBar, Fact, FactList, Legend, LineChart, Pill, StackedBars, StatCard, Tile, TileView, UsageRow, UsageTable } from "widgets.slint";
 
 export component OverviewPage inherits VerticalLayout {
     in property <Tile> cpu;
@@ -160,5 +161,123 @@ export component MemoryStoragePage inherits HorizontalLayout {
                 facts: root.disk-facts;
             }
         }
+    }
+}
+
+export component AgentsPage inherits VerticalLayout {
+    in-out property <int> range;
+    in property <[string]> projects;
+    in-out property <int> project;
+    in-out property <bool> cache-reads;
+    in property <[Tile]> tiles;
+    in property <[DayBar]> days;
+    in property <[UsageRow]> rows;
+    in property <int> sort-column;
+    in property <bool> sort-ascending;
+    in property <string> note;
+    callback changed();
+    callback sort(int);
+
+    property <[string]> ranges: ["Today", "7 days", "30 days", "All"];
+    property <[color]> accents: [Theme.claude, Theme.claude, Theme.qwen, Theme.ok];
+
+    spacing: Theme.spacing;
+
+    HorizontalLayout {
+        spacing: 6px;
+
+        for label[i] in root.ranges: Pill {
+            text: label;
+            selected: i == root.range;
+            clicked => {
+                root.range = i;
+                root.changed();
+            }
+        }
+
+        Rectangle { }
+
+        ComboBox {
+            width: 220px;
+            model: root.projects;
+            current-index <=> root.project;
+            selected => {
+                root.changed();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+
+        for tile[i] in root.tiles: StatCard {
+            tile: tile;
+            accent: root.accents[i];
+        }
+    }
+
+    Card {
+        title: "Tokens per day";
+        vertical-stretch: 1;
+
+        HorizontalLayout {
+            spacing: 16px;
+
+            Legend {
+                label: "Claude input";
+                color: Theme.claude.transparentize(55%);
+            }
+
+            Legend {
+                label: "Claude output";
+                color: Theme.claude;
+            }
+
+            if root.cache-reads: Legend {
+                label: "Cache reads";
+                color: Theme.text-muted;
+            }
+
+            Legend {
+                label: "Qwen output";
+                color: Theme.qwen;
+            }
+
+            Rectangle { }
+
+            Pill {
+                text: "Cache reads";
+                selected: root.cache-reads;
+                clicked => {
+                    root.cache-reads = !root.cache-reads;
+                    root.changed();
+                }
+            }
+        }
+
+        StackedBars {
+            vertical-stretch: 1;
+            days: root.days;
+        }
+    }
+
+    Card {
+        title: "Sessions";
+        vertical-stretch: 2;
+
+        UsageTable {
+            vertical-stretch: 1;
+            rows: root.rows;
+            sort-column: root.sort-column;
+            sort-ascending: root.sort-ascending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+    }
+
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.warning;
     }
 }

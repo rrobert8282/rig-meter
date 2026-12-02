@@ -1,12 +1,15 @@
 #![windows_subsystem = "windows"]
 
+use rig_meter::agents_page::AgentsPage;
+use rig_meter::collectors::{self, agents};
 use rig_meter::config::{self, Config};
 use rig_meter::db::{self, writer};
 use rig_meter::ui::AppWindow;
-use rig_meter::{collectors, ui_bridge};
+use rig_meter::ui_bridge;
 use slint::winit_030::winit::platform::windows::{Color, WindowAttributesExtWindows};
 use slint::winit_030::winit::window::Theme;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use std::collections::HashMap;
 use std::sync::mpsc;
 
 const PAGES: [&str; 8] = [
@@ -35,22 +38,42 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let (ui_sender, ui_receiver) = mpsc::channel();
     let (db_sender, db_receiver) = mpsc::channel();
+    let agents_status = agents::Status::default();
+
+    // Two connections: the writer's (which first says where the logs were left off) and the Agents page's.
+    let mut offsets = HashMap::new();
     let writer = match open_database() {
-        Ok(conn) => Some(writer::spawn(conn, db_receiver)),
+        Ok(mut conn) => {
+            offsets = db::usage::offsets(&mut conn).unwrap_or_default();
+            Some(writer::spawn(conn, db_receiver))
+        }
         Err(err) => {
             problems.push(format!("History is not being saved. {err}"));
             None
         }
     };
-    collectors::spawn(ui_sender, db_sender);
-    let dashboard = ui_bridge::start(&window, ui_receiver, config);
+    let agents_page = AgentsPage::new(open_database().ok(), agents_status.skipped.clone());
+
+    agents::spawn(
+        config.agents.clone(),
+        offsets,
+        agents_status.clone(),
+        db_sender.clone(),
+    );
+    collectors::spawn(
+        ui_sender,
+        db_sender.clone(),
+        agents_status.wsl_running.clone(),
+    );
+    let dashboard = ui_bridge::start(&window, ui_receiver, config, agents_page);
 
     window.set_status(problems.join("\n").into());
     window.run()?;
 
-    // Dropping the UI side stops the collector, which lets the writer save its last bucket and exit.
+    // Dropping the UI side stops the collector; the writer saves its last bucket and exits.
     drop(dashboard);
     drop(window);
+    let _ = db_sender.send(writer::Message::Stop);
     if let Some(writer) = writer {
         let _ = writer.join();
     }

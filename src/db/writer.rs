@@ -1,7 +1,8 @@
 //! The writer thread owns the only write connection. It averages incoming 1-second samples into 5-second rows,
 //! inserts each finished bucket in one transaction, and runs maintenance once a minute.
 
-use super::{maintenance, samples};
+use super::models::UsageRecord;
+use super::{maintenance, samples, usage};
 use crate::sample::{Sample, unix_now};
 use diesel::SqliteConnection;
 use std::collections::HashMap;
@@ -14,6 +15,13 @@ const MAINTENANCE_SECONDS: i64 = 60;
 
 pub enum Message {
     Samples(Vec<Sample>),
+    /// New usage records and the log offsets they were read up to.
+    Usage {
+        records: Vec<UsageRecord>,
+        offsets: Vec<(String, i64)>,
+    },
+    /// Save what's pending and exit, even if other threads still hold a sender.
+    Stop,
 }
 
 /// Averages samples into fixed 5-second buckets, stamped with the bucket's start.
@@ -74,8 +82,14 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
                 }
                 false
             }
+            Ok(Message::Usage { records, offsets }) => {
+                if let Err(err) = usage::store(&mut conn, &records, &offsets) {
+                    eprintln!("writing usage failed: {err}");
+                }
+                false
+            }
             Err(RecvTimeoutError::Timeout) => false,
-            Err(RecvTimeoutError::Disconnected) => {
+            Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => {
                 pending.extend(averager.take());
                 true
             }

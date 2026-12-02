@@ -4,6 +4,7 @@ pub mod maintenance;
 pub mod models;
 pub mod samples;
 pub mod schema;
+pub mod usage;
 pub mod writer;
 
 use diesel::connection::SimpleConnection;

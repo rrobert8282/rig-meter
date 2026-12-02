@@ -117,7 +117,8 @@ The original purpose of this project, kept as one page. It only reads log files 
 
 `\\wsl.localhost\Ubuntu\home\user\.claude\projects\<project-dir>\<session-id>.jsonl`, one JSON object per line.
 `<project-dir>` is the working folder with `/` replaced by `-` (e.g. `-home-user-code-my-app`).
-The `memory/` and `<session-id>/tool-results/` folders next to them are not transcripts: skip them.
+Subagents write their own files in `<project-dir>\<session-id>\subagents\agent-*.jsonl`, with `isSidechain: true` and the
+parent's `sessionId`. The `memory/` and `<session-id>/tool-results/` folders are not transcripts: skip them.
 
 Only lines with `"type": "assistant"` and a `message.usage` object count. Fields used:
 
@@ -127,7 +128,7 @@ Only lines with `"type": "assistant"` and a `message.usage` object count. Fields
 | `sessionId` | the session |
 | `cwd` | the project folder (more readable than the directory name) |
 | `isSidechain` | `true` for subagent turns |
-| `requestId` | one API request; **several lines can share it** (one per content block), so count each request once |
+| `requestId` | one API request; **several lines can share it** (one per content block), so count each request once. Older lines lack it: `message.id` stands in |
 | `message.model` | e.g. `claude-opus-5-5` |
 | `message.usage.input_tokens` | uncached input |
 | `message.usage.cache_creation_input_tokens` | input written to the prompt cache |
@@ -135,7 +136,7 @@ Only lines with `"type": "assistant"` and a `message.usage` object count. Fields
 | `message.usage.output_tokens` | output, including thinking |
 | `message.usage.output_tokens_details.thinking_tokens` | thinking share of the output (optional) |
 
-Every other line type (`user`, `attachment`, `file-history-*`, `api-request*`, …) is ignored. Unknown fields must be
+Lines with the model `<synthetic>` (errors and interruptions that never reached the API) are skipped. Every other line type (`user`, `attachment`, `file-history-*`, `api-request*`, …) is ignored. Unknown fields must be
 ignored too: the format changes between Claude Code versions.
 
 #### Qwen usage log
@@ -149,9 +150,11 @@ ignored too: the format changes between Claude Code versions.
 
 `ts` is local time without a zone. `status` is `ok`, `error` or `fail`. `returned_chars` is what Claude had to read back.
 
-**Tokens saved (estimate),** as `stats.py` computes it: `out_tokens - returned_chars / 4`. That's the code Qwen wrote
-minus what Claude read of her answer. It ignores the instructions Claude wrote and the diffs Claude reviewed, so it is
-an upper bound; label it that way in the UI.
+**Tokens saved (estimate),** as `stats.py` computes it: `in_tokens + out_tokens - returned_chars / 3.5`. That's the
+tokens Qwen handled minus what Claude read of her answer. It ignores the instructions Claude wrote and the diffs Claude
+reviewed, so it is an upper bound; the UI labels it that way.
+
+The log has no id, so a record's key is `qwen:<ts>:<tool>:<in>:<out>:<returned>`; re-reading the file adds nothing.
 
 #### Reading the logs
 
@@ -160,8 +163,11 @@ an upper bound; label it that way in the UI.
 - **Partial lines:** a line without a trailing newline is still being written. Leave it for the next poll.
 - **Polling, not file watching:** change notifications don't cross the `\\wsl.localhost` boundary reliably. Poll every
   5 seconds and compare file sizes first, which costs almost nothing.
-- **Dedupe Claude requests** by `requestId`, keeping the line with the largest `output_tokens` (the final count).
-- **Bad lines are skipped and counted,** never fatal. The status bar shows "3 lines skipped" when it happens.
+- **Dedupe Claude requests** by `requestId`, keeping the largest of each count (the final line of a request).
+- **Bad lines are skipped and counted,** never fatal. The Agents page shows "3 log lines skipped" when it happens.
+- **WSL stays asleep:** touching a `\\wsl.localhost` path boots WSL, so the logs are only read while WSL already runs
+  (its memory counter is above zero).
+- **Records and offsets are saved in one transaction,** so a crash can neither count a line twice nor skip one.
 
 ## Interface
 
@@ -245,8 +251,8 @@ samples_1h     metric_id, ts, min, avg, max               1-hour rollups        
 speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
 process_snaps  ts, rank, name, pid, cpu_pct, mem_mb
 events         id, ts, kind (alert, alert_cleared, boot, ip_change, …), metric_id, message
-usage_records  the agent token records (one row per Claude request or Qwen call; columns as UsageRecord below)
-source_offsets path, byte_offset, file_size               incremental log reading
+usage_records  one row per Claude request or Qwen call     columns as UsageRecord below; UNIQUE dedupe_key, index on ts
+source_offsets path, byte_offset                          incremental log reading                WITHOUT ROWID
 ```
 
 Each table arrives in a migration with the phase that first uses it.
@@ -292,12 +298,15 @@ The app applies new migrations itself on start.
 ui/
   app.slint            window, sidebar, page switching; every property Rust sets
   theme.slint          global Theme: colours, spacing, fonts, status colours
-  widgets.slint        Card, TileView, LineChart, BarRow, ColumnBar, FactList, Legend
+  widgets.slint        Card, TileView, LineChart, BarRow, ColumnBar, FactList, Legend, Pill, StatCard, StackedBars,
+                       UsageTable
   pages.slint          one component per page
 src/
   main.rs              start threads, open the database, show the window
   lib.rs               the modules, so integration tests in tests/ can use them
-  ui_bridge.rs         the only module that touches Slint types: fills the visible page once a second
+  ui_bridge.rs         fills the visible page once a second (with agents_page.rs, the only Slint-aware code)
+  agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
+  usage.rs             token sums, ranges, per-day bars, table sorting
   live.rs              in-memory ring buffers (last 10 min at 1 s) for live charts
   chart.rs             SVG path strings for charts
   format.rs            numbers as the UI shows them
@@ -310,13 +319,14 @@ src/
     pdh.rs             Windows performance counter queries
     disk_io.rs         disk throughput and active time (PDH)
     processes.rs       process count and WSL memory (PDH)
-    agents/            Claude Code and Qwen logs (phase 3)
+    agents/            the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs
     gpu.rs, lhm.rs, power.rs, ping.rs, speedtest.rs     (phases 4–5)
   db/
     mod.rs             open, pragmas, embedded migrations
     schema.rs          generated by `diesel print-schema`
     models.rs          Queryable / Insertable structs
     samples.rs         write and read samples and rollups
+    usage.rs           store usage records and offsets; the Agents page queries
     maintenance.rs     rollups and retention
     writer.rs          the writer thread and the 5-second averager
 migrations/            Diesel migrations
@@ -342,18 +352,19 @@ the rest continue.
 
 ```rust
 pub struct UsageRecord {
-    pub at: DateTime<Utc>,
-    pub agent: Agent,            // ClaudeMain, ClaudeSubagent, Qwen { tool }
-    pub project: String,         // folder name, e.g. "my-app"
-    pub session: Option<String>, // Claude session id
-    pub request_id: Option<String>, // Claude only, unique: dedupe happens in the DB
-    pub model: String,
-    pub input: u64,              // uncached input
-    pub cache_write: u64,
-    pub cache_read: u64,
-    pub output: u64,
-    pub ok: Option<bool>,        // Qwen only
-    pub returned_chars: u64,     // Qwen only
+    pub dedupe_key: String,         // Claude requestId (or message id), or the Qwen key above; UNIQUE
+    pub ts: i64,                    // Unix seconds, UTC
+    pub agent: String,              // "claude", "subagent" or "qwen"
+    pub project: String,            // folder name, e.g. "my-app"
+    pub session: Option<String>,    // Claude session id
+    pub model: String,              // "qwen" for Qwen
+    pub tool: Option<String>,       // Qwen only
+    pub input: i64,                 // uncached input
+    pub cache_write: i64,
+    pub cache_read: i64,
+    pub output: i64,
+    pub ok: Option<bool>,           // Qwen only
+    pub returned_chars: i64,        // Qwen only
 }
 ```
 
@@ -421,8 +432,8 @@ it at login, next to LibreHardwareMonitor's.
 
 ## Testing
 
-- `collectors/agents/*`: parse fixture lines in `tests/fixtures/`. Cover usage lines, duplicate `requestId`s,
-  non-assistant lines, unknown fields, a broken line, a missing optional field, a subagent line.
+- `collectors/agents/*`: parse sample lines: usage lines, non-assistant lines, unknown fields, a broken line, missing
+  optional fields, subagent and `<synthetic>` lines, timestamps with an offset, Qwen local times.
 - Agent log reading: incremental reads with a temp file. Append lines, append a partial line then finish it,
   truncate and rewrite.
 - `collectors/lhm.rs`: flatten a saved `data.json` (fixture) into the expected metric keys; missing sensors.
@@ -431,7 +442,9 @@ it at login, next to LibreHardwareMonitor's.
 - `collectors/power.rs`: energy integration across gaps (a sleeping PC must not count the gap), cost.
 - `collectors/system.rs`: network byte counter resets (a counter that went down means a reboot or adapter reset).
 - `db/`: migrations run on an empty in-memory DB; rollups give the right min / avg / max; retention deletes only
-  expired rows; `request_id` dedupe keeps the largest output.
+  expired rows; usage dedupe keeps the largest counts, offsets persist, totals per range and project, per-day and
+  session grouping.
+- `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths, the 10-minute window and stale values.
 - Collectors: smoke tests against the real Windows APIs (they run on Windows through WSL interop).
