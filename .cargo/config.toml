@@ -1,0 +1,3 @@
+# Build from WSL for Windows; `cargo test` runs the test .exe through WSL interop.
+[build]
+target = "x86_64-pc-windows-gnu"

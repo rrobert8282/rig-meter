@@ -1,0 +1,103 @@
+import { Theme } from "theme.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 36px;
+    border-radius: Theme.radius;
+    background: selected ? Theme.surface-raised : touch.has-hover ? Theme.surface-raised.transparentize(50%) : transparent;
+
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: selected ? Theme.accent : transparent;
+    }
+
+    Text {
+        x: 14px;
+        width: parent.width - self.x;
+        height: parent.height;
+        text: label;
+        color: selected ? Theme.text : Theme.text-muted;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <[string]> pages;
+    in property <string> status;
+    in-out property <int> current-page: 0;
+
+    title: "rig-meter";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.background;
+    default-font-size: Theme.font-size;
+
+    HorizontalLayout {
+        Rectangle {
+            width: 200px;
+            background: Theme.surface;
+
+            VerticalLayout {
+                padding: Theme.spacing;
+                spacing: 4px;
+
+                Text {
+                    height: 44px;
+                    text: "rig-meter";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                for page[index] in root.pages: NavItem {
+                    label: page;
+                    selected: index == root.current-page;
+                    clicked => {
+                        root.current-page = index;
+                    }
+                }
+
+                Rectangle { }
+
+                Text {
+                    text: root.status;
+                    color: Theme.warning;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+
+        VerticalLayout {
+            padding: 24px;
+            alignment: start;
+
+            Text {
+                text: root.pages[root.current-page];
+                color: Theme.text;
+                font-size: 22px;
+                font-weight: 600;
+            }
+        }
+    }
+}

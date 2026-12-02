@@ -1,0 +1,424 @@
+# rig-meter
+
+A personal Windows desktop app, written in Rust, that watches this PC: CPU, GPU, memory, storage, network speed and
+quality, power use and cost, temperatures, and the tokens my coding agents spend (Claude Code and the local Qwen
+model). It answers, at a glance:
+
+1. Is the machine healthy right now? (load, temperatures, free space, throttling)
+2. How fast and how stable is my internet, and has it been getting worse?
+3. How much power does the PC draw, and what does that cost per day / month?
+4. What happened at a given time? (history of every metric, top processes)
+5. How many tokens did the agents spend, and did delegating to Qwen pay off?
+
+Everything stays on this PC in one SQLite file. The only network traffic it creates is ping and the scheduled speed
+test, both configurable and both can be turned off.
+
+## Metrics
+
+Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes from LibreHardwareMonitor (see
+[Data sources](#data-sources)).
+
+### Tier 1
+
+| Area | Metric | Unit | Source | Sampled |
+|---|---|---|---|---|
+| CPU | Total and per-core load | % | `sysinfo` | 1 s |
+| CPU | Clock speed | MHz | `sysinfo` | 1 s |
+| CPU | Package temperature | °C | LHM | 2 s |
+| CPU | Package power | W | LHM | 2 s |
+| CPU | Thermal throttling (Tctl within 2 °C of the 95 °C limit; AMD has no throttle sensor) | flag | LHM | 2 s |
+| GPU | Load, VRAM used / total | %, MB | NVML (NVIDIA) or LHM | 1 s |
+| GPU | Temperature, power, core clock, fan | °C, W, MHz, % | NVML or LHM | 2 s |
+| Memory | Used, available, committed, pagefile | MB | `sysinfo` | 1 s |
+| Memory | WSL (`vmmem` / `VmmemWSL`) | MB | `sysinfo` processes | 5 s |
+| Storage | Free space per drive | GB, % | `sysinfo` | 60 s |
+| Storage | Read / write throughput, active time | MB/s, % | Windows PDH counters | 1 s |
+| Network | Download / upload throughput per interface | Mbit/s | `sysinfo` | 1 s |
+| Network | Data used per day / month | GB | sum of the above | — |
+| Network | Latency to gateway and to internet host, jitter, packet loss | ms, % | ICMP ping | 5 s |
+| Network | Speed test: download, upload, loaded latency | Mbit/s, ms | Cloudflare speed endpoints | every 2 h + on demand |
+| Power | CPU W + GPU W + baseline = estimated system power | W | LHM, NVML, config | 2 s |
+| Power | Energy and cost per day / month | kWh, currency | integrated from the above | — |
+| Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 2 s |
+| System | Uptime, process count | | `sysinfo` | 60 s |
+| System | Top 10 processes by CPU and by memory | %, MB | `sysinfo` | snapshot every 60 s |
+| Agents | Claude Code and Qwen token usage | tokens | log files ([Agents](#agents-token-meter)) | 5 s |
+
+### Tier 2
+
+- Disk SMART health, NVMe wear (% used) and drive temperature.
+- Battery charge, charge/discharge rate and wear, if this is ever run on a laptop.
+- Wi-Fi signal strength and link speed; public IP changes.
+- Windows events: WHEA hardware errors, unexpected shutdowns (Kernel-Power 41), application crashes, sleep / wake.
+- Size growth of the WSL `ext4.vhdx`.
+- Real wall power from a smart plug with a local HTTP API (Shelly, Tasmota) instead of the estimate.
+- Alerts as Windows toast notifications (tier 1 shows them inside the app only).
+
+## Data sources
+
+### `sysinfo`
+
+CPU load and clocks, memory, disks, network byte counters and processes. No admin rights needed.
+
+### NVML (NVIDIA GPUs)
+
+Through `nvml-wrapper`, which loads `nvml.dll` from the NVIDIA driver. Gives exact GPU power draw without admin
+rights. On AMD or Intel GPUs, or when NVML fails to load, GPU values come from LHM instead.
+
+### LibreHardwareMonitor (LHM)
+
+Windows doesn't expose CPU temperature, CPU power or fan speeds to normal programs; reading them needs a kernel
+driver. Instead of shipping one, rig-meter reads [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor):
+
+1. Install it, run it at login as administrator, and enable *Options → Remote Web Server* (port 8085).
+2. rig-meter polls `http://localhost:8085/data.json` and flattens its sensor tree into metric keys such as
+   `cpu.package.temp` and `fan.cpu.rpm`.
+
+What the JSON looks like (checked in phase 0, saved as `tests/fixtures/lhm.json`):
+
+- A tree of nodes with `Text`, `Children`, and on leaves `SensorId` (stable, e.g. `/amdcpu/0/power/0`), `Type`
+  (`Power`, `Temperature`, `Fan`, `Load`, …) and `Value`.
+- `Value` is formatted text with its unit (`"41.2 W"`, `"1430 RPM"`), so the number is parsed from the front.
+- Mapping uses `SensorId`, never `Text`: names repeat (`D3D Copy` six times) and differ between vendors.
+- The Ryzen iGPU reports its own power, but it's already inside CPU package power: don't add it twice.
+- LHM also gives NVMe temperature, life and wear, so that tier 2 metric costs almost nothing.
+
+If LHM isn't running, its tiles show "LibreHardwareMonitor not running" with a link to these steps; everything else
+keeps working.
+
+### Windows APIs (`windows-sys` crate)
+
+- **PDH counters** for disk throughput and active time (`\PhysicalDisk(*)\...`).
+- **`IcmpSendEcho`** for ping, which works without admin rights (raw sockets would need them; confirmed in phase 0).
+  Its round-trip time has 1 ms resolution, so a LAN ping reads 0 ms: time the call with `Instant` instead.
+  The gateway comes from the routing table (`GetBestRoute`).
+  Targets: the default gateway (local network) and `1.1.1.1` (internet), both configurable. Jitter is the mean
+  difference between consecutive round trips; loss is counted over the last 60 pings.
+
+### Speed test
+
+Blocking HTTP with `ureq` against Cloudflare's speed endpoints (`speed.cloudflare.com/__down?bytes=N` and `__up`):
+measures download, upload, and latency while loaded (bufferbloat). One run moves about 35 MB, so the default of every
+2 hours is roughly 420 MB a day; change `speedtest_minutes` or set it to `0` to run only on demand. A test is skipped
+while the PC is already moving more than 5 Mbit/s, which would distort the result.
+
+### Power estimate
+
+`system W = CPU package W + GPU W + baseline_watts`. The baseline (motherboard, RAM, drives, fans, PSU losses) is a
+config value, default 40 W. The UI labels it "estimated". Energy is the integral of that over time; cost is energy ×
+`price_per_kwh`.
+
+### Agents (token meter)
+
+The original purpose of this project, kept as one page. It only reads log files that already exist inside WSL
+(distro `Ubuntu`), reached from Windows through `\\wsl.localhost\Ubuntu\...`.
+
+#### Claude Code transcripts
+
+`\\wsl.localhost\Ubuntu\home\user\.claude\projects\<project-dir>\<session-id>.jsonl`, one JSON object per line.
+`<project-dir>` is the working folder with `/` replaced by `-` (e.g. `-home-user-code-my-app`).
+The `memory/` and `<session-id>/tool-results/` folders next to them are not transcripts: skip them.
+
+Only lines with `"type": "assistant"` and a `message.usage` object count. Fields used:
+
+| Field | Meaning |
+|---|---|
+| `timestamp` | ISO 8601, UTC |
+| `sessionId` | the session |
+| `cwd` | the project folder (more readable than the directory name) |
+| `isSidechain` | `true` for subagent turns |
+| `requestId` | one API request; **several lines can share it** (one per content block), so count each request once |
+| `message.model` | e.g. `claude-opus-5-5` |
+| `message.usage.input_tokens` | uncached input |
+| `message.usage.cache_creation_input_tokens` | input written to the prompt cache |
+| `message.usage.cache_read_input_tokens` | input read from the prompt cache |
+| `message.usage.output_tokens` | output, including thinking |
+| `message.usage.output_tokens_details.thinking_tokens` | thinking share of the output (optional) |
+
+Every other line type (`user`, `attachment`, `file-history-*`, `api-request*`, …) is ignored. Unknown fields must be
+ignored too: the format changes between Claude Code versions.
+
+#### Qwen usage log
+
+`\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl`, one line per tool call:
+
+```json
+{"ts": "2026-12-01T22:21:13", "project": "/home/user/code/my-app", "tool": "qwen_edit_file",
+ "in_tokens": 1540, "out_tokens": 640, "attempts": 0, "status": "ok", "returned_chars": 260}
+```
+
+`ts` is local time without a zone. `status` is `ok`, `error` or `fail`. `returned_chars` is what Claude had to read back.
+
+**Tokens saved (estimate),** as `stats.py` computes it: `out_tokens - returned_chars / 4`. That's the code Qwen wrote
+minus what Claude read of her answer. It ignores the instructions Claude wrote and the diffs Claude reviewed, so it is
+an upper bound; label it that way in the UI.
+
+#### Reading the logs
+
+- **Incremental:** the logs only grow. Each file's byte offset is stored in the database (`source_offsets`), so a
+  restart doesn't re-read months of transcripts. A file that got shorter was replaced: read it again from the start.
+- **Partial lines:** a line without a trailing newline is still being written. Leave it for the next poll.
+- **Polling, not file watching:** change notifications don't cross the `\\wsl.localhost` boundary reliably. Poll every
+  5 seconds and compare file sizes first, which costs almost nothing.
+- **Dedupe Claude requests** by `requestId`, keeping the line with the largest `output_tokens` (the final count).
+- **Bad lines are skipped and counted,** never fatal. The status bar shows "3 lines skipped" when it happens.
+
+## Interface
+
+Built with [Slint](https://slint.dev): declarative `.slint` markup compiled into the binary, a single
+small `.exe` with no webview, and styling that is fully ours (no OS look to fight). Slint has no chart widget, so
+charts are drawn with its `Path` element from SVG path strings that Rust builds; that keeps them cheap and
+pixel-exact. Slint's royalty-free license covers a personal desktop app.
+
+**Renderer: software, not GPU.** Measured in phase 0 with a 600-point chart redrawn every second:
+
+| Renderer | CPU (one core) | Working set | Private memory |
+|---|---|---|---|
+| `renderer-software` | 0.21 % | 34 MB | 5 MB |
+| `renderer-femtovg` (OpenGL) | 0.49 % | 139 MB | 112 MB |
+
+Slint only redraws what changed, so the CPU renderer costs less than keeping an OpenGL context alive. The empty app
+idles at 0 % CPU and 31 MB.
+
+Why not the others: **egui** (the previous plan) is fast but looks like a tool, not a product; **Tauri** gives the
+most styling freedom but brings a webview and a JS front end; **iced** is close to Slint but has fewer ready widgets
+and a less stable API.
+
+### Layout
+
+One window, default 1280 × 800, resizable, dark only. A narrow icon sidebar on the left switches pages; a top bar
+shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last update.
+
+| Page | Contents |
+|---|---|
+| **Overview** | One tile per area (CPU, GPU, memory, storage, network, power) with the current value, a 10-minute sparkline and a status dot. Alert banner. Today's energy, cost and data used. |
+| **CPU & GPU** | Per-core load bars, clocks, temperatures, power, throttling markers on the chart. |
+| **Memory & Storage** | Memory breakdown including WSL, drives with free space bars, disk throughput chart. |
+| **Network** | Live up/down chart, latency/jitter/loss chart, speed test history with a "Run now" button, data used per day. |
+| **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
+| **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the range. |
+| **Processes** | Top processes now, and the snapshot at any point you click on a chart elsewhere. |
+| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound"), tokens-per-day stacked bars, sortable session table. |
+
+### Style
+
+- Colours live in one Slint `global Theme`, so changing the look means editing one file.
+- Background `#0D1117`, surfaces `#161B22` / `#1F2630`, borders `#2A3340`, text `#E6EDF3`, muted text `#8B98A5`.
+- One accent per area, the same on every page: CPU `#4F8CFF`, GPU `#A970FF`, memory `#2BC4A8`, storage `#5FB3C8`,
+  network `#3FCF8E`, power `#F5A524`. Warning `#F5A524`, critical `#F7555B`.
+- Agents page: Claude `#E07A5F`, Qwen `#E46FB4`.
+- Numbers in a tabular (monospaced digits) font so they don't jitter while updating; short forms in tiles
+  (`12.4k`, `1.2M`, `3.4 GB`).
+- Status dots: green / amber / red against the thresholds in the config.
+
+### Alerts
+
+Thresholds in `config.toml` (CPU or GPU over 90 °C, a drive under 10 % free, packet loss over 2 %, a speed test under
+half the plan speed, …). An alert must hold for 30 seconds before it shows, so spikes don't flicker the banner. Alerts
+are stored in the `events` table.
+
+## Storage
+
+**SQLite** in WAL mode, through **Diesel**. SQLite is one file, needs no server, and handles this write rate easily
+when inserts are batched. Diesel is the Rust equivalent of a Prisma or Sequelize schema:
+
+- `migrations/<date>_<name>/up.sql` and `down.sql` define the schema; `diesel migration generate` creates them.
+- `diesel print-schema` writes `src/db/schema.rs`, the typed table definitions, from the migrated database.
+- `src/db/models.rs` holds `Queryable` / `Insertable` structs; a typo in a column or a type mismatch is a compile
+  error.
+- Migrations are embedded in the binary (`diesel_migrations::embed_migrations!`) and run at startup, so updating the
+  app updates the database.
+- Diesel is synchronous, which fits the threading model below; no async runtime is needed.
+
+`libsqlite3-sys` with the `bundled` feature compiles SQLite into the `.exe`, so nothing needs installing on Windows.
+
+### Schema
+
+```
+metrics        id, key ("cpu.package.temp"), label, unit, area
+samples        metric_id, ts, value                       raw, 5 s averages      PK (metric_id, ts), WITHOUT ROWID
+samples_1m     metric_id, ts, min, avg, max               1-minute rollups       PK (metric_id, ts), WITHOUT ROWID
+samples_1h     metric_id, ts, min, avg, max               1-hour rollups         PK (metric_id, ts), WITHOUT ROWID
+speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
+process_snaps  ts, rank, name, pid, cpu_pct, mem_mb
+events         id, ts, kind (alert, alert_cleared, boot, ip_change, …), metric_id, message
+usage_records  the agent token records (one row per Claude request or Qwen call; columns as UsageRecord below)
+source_offsets path, byte_offset, file_size               incremental log reading
+```
+
+`ts` is Unix seconds (`INTEGER`): small, fast to index and compare. Metrics are rows, not columns, so a new sensor
+needs no migration: it gets a new `metrics` row the first time it's seen.
+
+### Retention and size
+
+| Table | Kept | Approx. size |
+|---|---|---|
+| `samples` (5 s) | 48 hours | ~60 metrics × 34,560 rows ≈ 2 M rows, ~60 MB |
+| `samples_1m` | 90 days | ~8 M rows, ~300 MB |
+| `samples_1h` | forever | ~0.5 M rows a year |
+| `process_snaps` | 7 days | ~100 k rows |
+| everything else | forever | small |
+
+A rollup job runs every minute in the writer thread: it aggregates finished minutes and hours, then deletes expired
+rows in small batches. The UI picks the table that fits the range: Live and 24 h use `samples`, 7 d and 30 d use
+`samples_1m`, longer uses `samples_1h`.
+
+### Pragmas
+
+`journal_mode=WAL`, `synchronous=NORMAL`, `auto_vacuum=INCREMENTAL` (with `incremental_vacuum` after each cleanup),
+`busy_timeout=5000`. Inserts go in one transaction every 5 seconds.
+
+## Architecture
+
+```
+ui/
+  app.slint            window, sidebar, top bar, page switching
+  theme.slint          global Theme: colours, spacing, fonts
+  widgets/             tile, sparkline, line-chart, bar-chart, table, gauge
+  pages/               overview, cpu-gpu, memory-storage, network, power, thermals, processes, agents
+src/
+  main.rs              start threads, open DB, run migrations, show window
+  lib.rs               the modules, so integration tests in tests/ can use them
+  ui_bridge.rs         the only file that touches Slint types: turns snapshots into Slint models
+  live.rs              in-memory ring buffers (last 10 min at 1 s) for live charts
+  collectors/
+    mod.rs             Sample { key, ts, value }, scheduling
+    system.rs          sysinfo: CPU, memory, disks, network counters, processes
+    gpu.rs             NVML
+    lhm.rs             LibreHardwareMonitor JSON
+    disk_io.rs         PDH counters
+    ping.rs            IcmpSendEcho
+    speedtest.rs       Cloudflare speed test
+    power.rs           power estimate and energy
+    agents/
+      claude.rs        parse Claude Code transcripts
+      qwen.rs          parse usage.jsonl
+  db/
+    mod.rs             open, pragmas, embedded migrations
+    schema.rs          generated by `diesel print-schema`
+    models.rs          Queryable / Insertable structs
+    writer.rs          batching writer thread + rollups + retention
+    queries.rs         history queries for the UI
+  aggregate.rs         filters, totals, alert evaluation (pure functions)
+  config.rs            config.toml
+migrations/            Diesel migrations
+tests/                 integration tests, fixtures/ for sample input
+```
+
+### Threads
+
+No async runtime: `std::thread` and `std::sync::mpsc` are enough.
+
+- **Collector thread:** wakes every second and runs each collector whose interval is due. Sends samples to the live
+  buffers and the writer.
+- **Speed test thread:** separate, because a test takes 10–20 seconds and would block the other collectors.
+- **Agents thread:** polls the log files every 5 seconds.
+- **Writer thread:** owns the only write connection; batches inserts, runs rollups and retention.
+- **UI thread:** a `slint::Timer` every second drains the latest snapshot and updates the models. History queries
+  use their own read-only connection (WAL allows reads during writes).
+
+Every collector is independent: one that fails (LHM not running, no NVIDIA GPU) marks its metrics "unavailable" and
+the rest continue.
+
+### Agent token record
+
+```rust
+pub struct UsageRecord {
+    pub at: DateTime<Utc>,
+    pub agent: Agent,            // ClaudeMain, ClaudeSubagent, Qwen { tool }
+    pub project: String,         // folder name, e.g. "my-app"
+    pub session: Option<String>, // Claude session id
+    pub request_id: Option<String>, // Claude only, unique: dedupe happens in the DB
+    pub model: String,
+    pub input: u64,              // uncached input
+    pub cache_write: u64,
+    pub cache_read: u64,
+    pub output: u64,
+    pub ok: Option<bool>,        // Qwen only
+    pub returned_chars: u64,     // Qwen only
+}
+```
+
+### Crates
+
+| Crate | Why |
+|---|---|
+| `slint` (+ `slint-build`) | UI; only `backend-winit` and `renderer-software` features |
+| `sysinfo` | CPU, memory, disks, network, processes |
+| `nvml-wrapper` | NVIDIA GPU, including power |
+| `windows-sys` | PDH counters, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
+| `ureq` | blocking HTTP: LHM JSON and the speed test |
+| `diesel` (`sqlite`), `diesel_migrations`, `libsqlite3-sys` (`bundled`) | typed database access and migrations |
+| `serde`, `serde_json` | log lines and LHM JSON, with `#[serde(default)]`, ignoring unknown fields |
+| `chrono` | timestamps; Qwen's local `ts` gets the machine's offset |
+| `toml`, `dirs` | `config.toml` |
+
+### Configuration
+
+`%APPDATA%\rig-meter\config.toml`, written with defaults on first run. The database is `rig-meter.db` in the same
+folder.
+
+```toml
+[agents]
+claude_projects = '\\wsl.localhost\Ubuntu\home\user\.claude\projects'
+qwen_usage = '\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl'
+
+[sensors]
+lhm_url = 'http://localhost:8085/data.json'
+
+[network]
+ping_targets = ['gateway', '1.1.1.1']
+speedtest_minutes = 120    # 0 = only on demand
+plan_down_mbps = 0         # 0 = no speed alert
+plan_up_mbps = 0
+
+[power]
+baseline_watts = 40
+price_per_kwh = 0.0
+currency = 'USD'          # only a label next to costs
+
+[alerts]
+temp_c = 90
+disk_free_pct = 10
+packet_loss_pct = 2
+hold_seconds = 30
+```
+
+A missing source isn't an error: its tiles show "not found" or "not running" with the reason, and the rest works.
+
+## Building
+
+The app is a Windows binary, built from WSL. `.cargo/config.toml` sets the target to `x86_64-pc-windows-gnu`, and
+`cargo test` runs the test `.exe` on Windows through WSL interop.
+
+```bash
+sudo apt install mingw-w64                       # once: the Windows linker
+rustup target add x86_64-pc-windows-gnu          # once
+cargo build --release   # target/x86_64-pc-windows-gnu/release/rig-meter.exe, a single file
+```
+
+`#![windows_subsystem = "windows"]` in `main.rs` so no console window opens. Put a shortcut in `shell:startup` to run
+it at login, next to LibreHardwareMonitor's.
+
+## Testing
+
+- `collectors/agents/*`: parse fixture lines in `tests/fixtures/`. Cover usage lines, duplicate `requestId`s,
+  non-assistant lines, unknown fields, a broken line, a missing optional field, a subagent line.
+- Agent log reading: incremental reads with a temp file. Append lines, append a partial line then finish it,
+  truncate and rewrite.
+- `collectors/lhm.rs`: flatten a saved `data.json` (fixture) into the expected metric keys; missing sensors.
+- `collectors/ping.rs`, `speedtest.rs`: the maths only (jitter, loss window, Mbit/s from bytes and time), not the
+  network calls.
+- `collectors/power.rs`: energy integration across gaps (a sleeping PC must not count the gap), cost.
+- `collectors/system.rs`: network byte counter resets (a counter that went down means a reboot or adapter reset).
+- `db/`: migrations run on an empty in-memory DB; rollups give the right min / avg / max; retention deletes only
+  expired rows; `request_id` dedupe keeps the largest output.
+- `aggregate.rs`: totals per range and project, alert hold time, thresholds.
+- The UI itself isn't unit-tested; keep logic out of `ui_bridge.rs` and the `.slint` files so it doesn't need to be.
+
+## Out of scope (for now)
+
+- Tier 2 metrics (listed above).
+- Token cost in dollars (needs a price table per model that goes stale).
+- Remote access, multiple PCs, or a web dashboard.
+- Controlling anything (fan curves, power plans, killing processes): rig-meter only watches.

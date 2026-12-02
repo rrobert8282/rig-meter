@@ -1,0 +1,139 @@
+//! `config.toml` in the user's config folder (`%APPDATA%\rig-meter` on Windows), written with defaults on first run.
+
+use serde::{Deserialize, Serialize};
+use std::fmt::Display;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub agents: Agents,
+    pub sensors: Sensors,
+    pub network: Network,
+    pub power: Power,
+    pub alerts: Alerts,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Agents {
+    pub claude_projects: PathBuf,
+    pub qwen_usage: PathBuf,
+}
+
+impl Default for Agents {
+    fn default() -> Self {
+        Self {
+            claude_projects: r"\\wsl.localhost\Ubuntu\home\user\.claude\projects".into(),
+            qwen_usage: r"\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sensors {
+    pub lhm_url: String,
+}
+
+impl Default for Sensors {
+    fn default() -> Self {
+        Self {
+            lhm_url: "http://localhost:8085/data.json".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Network {
+    pub ping_targets: Vec<String>,
+    /// 0 runs speed tests only on demand.
+    pub speedtest_minutes: u32,
+    /// 0 turns the speed alert off.
+    pub plan_down_mbps: u32,
+    pub plan_up_mbps: u32,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self {
+            ping_targets: vec!["gateway".into(), "1.1.1.1".into()],
+            speedtest_minutes: 120,
+            plan_down_mbps: 0,
+            plan_up_mbps: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Power {
+    /// Everything but CPU and GPU: motherboard, RAM, drives, fans, PSU losses.
+    pub baseline_watts: f64,
+    pub price_per_kwh: f64,
+    pub currency: String,
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Self {
+            baseline_watts: 40.0,
+            price_per_kwh: 0.0,
+            currency: "USD".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Alerts {
+    pub temp_c: f64,
+    pub disk_free_pct: f64,
+    pub packet_loss_pct: f64,
+    /// How long a value must stay past its threshold before the alert shows.
+    pub hold_seconds: u32,
+}
+
+impl Default for Alerts {
+    fn default() -> Self {
+        Self {
+            temp_c: 90.0,
+            disk_free_pct: 10.0,
+            packet_loss_pct: 2.0,
+            hold_seconds: 30,
+        }
+    }
+}
+
+pub fn default_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("rig-meter").join("config.toml"))
+}
+
+/// Reads the config at `path`, creating it with defaults when it doesn't exist yet.
+/// Missing keys get their defaults and unknown keys are ignored, so old files keep working.
+pub fn load_or_create(path: &Path) -> Result<Config, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text).map_err(|err| describe(path, err)),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            write_default(path)?;
+            Ok(Config::default())
+        }
+        Err(err) => Err(describe(path, err)),
+    }
+}
+
+fn write_default(path: &Path) -> Result<(), String> {
+    let text =
+        toml::to_string_pretty(&Config::default()).expect("the default config always serializes");
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|err| describe(dir, err))?;
+    }
+    fs::write(path, text).map_err(|err| describe(path, err))
+}
+
+fn describe(path: &Path, err: impl Display) -> String {
+    format!("{}: {err}", path.display())
+}
