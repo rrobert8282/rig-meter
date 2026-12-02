@@ -108,8 +108,13 @@ impl Default for Alerts {
     }
 }
 
+/// `%APPDATA%\rig-meter`: the config file and the database.
+pub fn data_dir() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("rig-meter"))
+}
+
 pub fn default_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|dir| dir.join("rig-meter").join("config.toml"))
+    data_dir().map(|dir| dir.join("config.toml"))
 }
 
 /// Reads the config at `path`, creating it with defaults when it doesn't exist yet.

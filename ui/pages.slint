@@ -1,0 +1,164 @@
+import { Theme } from "theme.slint";
+import { Bar, Card, ColumnBar, BarRow, Fact, FactList, Legend, LineChart, Tile, TileView } from "widgets.slint";
+
+export component OverviewPage inherits VerticalLayout {
+    in property <Tile> cpu;
+    in property <Tile> memory;
+    in property <Tile> storage;
+    in property <Tile> network;
+
+    spacing: Theme.spacing;
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        TileView {
+            tile: root.cpu;
+            accent: Theme.cpu;
+        }
+
+        TileView {
+            tile: root.memory;
+            accent: Theme.memory;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        TileView {
+            tile: root.storage;
+            accent: Theme.storage;
+        }
+
+        TileView {
+            tile: root.network;
+            accent: Theme.network;
+        }
+    }
+}
+
+export component CpuPage inherits VerticalLayout {
+    in property <[Bar]> cores;
+    in property <string> line;
+    in property <string> area;
+    in property <[Fact]> facts;
+
+    spacing: Theme.spacing;
+
+    Card {
+        title: "Load, last 10 minutes";
+        vertical-stretch: 1;
+        LineChart {
+            vertical-stretch: 1;
+            line: root.line;
+            area: root.area;
+            accent: Theme.cpu;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+
+        Card {
+            title: "Threads";
+            horizontal-stretch: 3;
+            HorizontalLayout {
+                spacing: 6px;
+                for core in root.cores: ColumnBar {
+                    bar: core;
+                    accent: Theme.cpu;
+                }
+            }
+        }
+
+        Card {
+            title: "Now";
+            horizontal-stretch: 1;
+            FactList {
+                facts: root.facts;
+            }
+        }
+    }
+}
+
+export component MemoryStoragePage inherits HorizontalLayout {
+    in property <[Fact]> memory-facts;
+    in property <string> memory-line;
+    in property <string> memory-area;
+    in property <[Bar]> drives;
+    in property <string> read-line;
+    in property <string> read-area;
+    in property <string> write-line;
+    in property <[Fact]> disk-facts;
+
+    spacing: Theme.spacing;
+
+    VerticalLayout {
+        spacing: Theme.spacing;
+        horizontal-stretch: 1;
+
+        Card {
+            title: "Memory";
+            vertical-stretch: 0;
+            FactList {
+                facts: root.memory-facts;
+            }
+        }
+
+        Card {
+            title: "Memory used, last 10 minutes";
+            vertical-stretch: 1;
+            LineChart {
+                vertical-stretch: 1;
+                line: root.memory-line;
+                area: root.memory-area;
+                accent: Theme.memory;
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.spacing;
+        horizontal-stretch: 1;
+
+        Card {
+            title: "Drives";
+            vertical-stretch: 0;
+            for drive in root.drives: BarRow {
+                bar: drive;
+                accent: Theme.storage;
+            }
+        }
+
+        Card {
+            title: "Disk activity, last 10 minutes";
+            vertical-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                Legend {
+                    label: "Read";
+                    color: Theme.storage;
+                }
+
+                Legend {
+                    label: "Write";
+                    color: Theme.power;
+                }
+            }
+
+            LineChart {
+                vertical-stretch: 1;
+                line: root.read-line;
+                area: root.read-area;
+                accent: Theme.storage;
+                line2: root.write-line;
+                accent2: Theme.power;
+            }
+
+            FactList {
+                facts: root.disk-facts;
+            }
+        }
+    }
+}

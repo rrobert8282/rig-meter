@@ -1,3 +1,15 @@
+pub mod chart;
+pub mod collectors;
 pub mod config;
 pub mod db;
+pub mod format;
+pub mod live;
 pub mod sample;
+pub mod status;
+pub mod ui_bridge;
+
+/// The Rust types Slint generates from `ui/`.
+#[allow(clippy::all)]
+pub mod ui {
+    slint::include_modules!();
+}

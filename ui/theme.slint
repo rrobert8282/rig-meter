@@ -14,6 +14,7 @@ export global Theme {
     out property <color> storage: #5fb3c8;
     out property <color> network: #3fcf8e;
     out property <color> power: #f5a524;
+    out property <color> ok: #3fcf8e;
     out property <color> warning: #f5a524;
     out property <color> critical: #f7555b;
     out property <color> claude: #e07a5f;
@@ -22,4 +23,9 @@ export global Theme {
     out property <length> radius: 8px;
     out property <length> spacing: 12px;
     out property <length> font-size: 13px;
+
+    // Status levels as Rust sends them: 0 ok, 1 warning, 2 critical.
+    public pure function level-color(level: int) -> color {
+        return level == 2 ? critical : level == 1 ? warning : ok;
+    }
 }

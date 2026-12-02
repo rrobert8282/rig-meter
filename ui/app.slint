@@ -1,4 +1,8 @@
 import { Theme } from "theme.slint";
+import { Bar, Fact, Tile } from "widgets.slint";
+import { CpuPage, MemoryStoragePage, OverviewPage } from "pages.slint";
+
+export { Bar, Fact, Tile }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -38,6 +42,26 @@ export component AppWindow inherits Window {
     in property <[string]> pages;
     in property <string> status;
     in-out property <int> current-page: 0;
+    callback page-changed();
+
+    in property <Tile> cpu-tile;
+    in property <Tile> memory-tile;
+    in property <Tile> storage-tile;
+    in property <Tile> network-tile;
+
+    in property <[Bar]> cores;
+    in property <string> cpu-line;
+    in property <string> cpu-area;
+    in property <[Fact]> cpu-facts;
+
+    in property <[Fact]> memory-facts;
+    in property <string> memory-line;
+    in property <string> memory-area;
+    in property <[Bar]> drives;
+    in property <string> disk-read-line;
+    in property <string> disk-read-area;
+    in property <string> disk-write-line;
+    in property <[Fact]> disk-facts;
 
     title: "rig-meter";
     preferred-width: 1280px;
@@ -70,6 +94,7 @@ export component AppWindow inherits Window {
                     selected: index == root.current-page;
                     clicked => {
                         root.current-page = index;
+                        root.page-changed();
                     }
                 }
 
@@ -90,13 +115,48 @@ export component AppWindow inherits Window {
 
         VerticalLayout {
             padding: 24px;
-            alignment: start;
+            spacing: 16px;
 
             Text {
                 text: root.pages[root.current-page];
                 color: Theme.text;
                 font-size: 22px;
                 font-weight: 600;
+            }
+
+            if root.current-page == 0: OverviewPage {
+                vertical-stretch: 1;
+                cpu: root.cpu-tile;
+                memory: root.memory-tile;
+                storage: root.storage-tile;
+                network: root.network-tile;
+            }
+
+            if root.current-page == 1: CpuPage {
+                vertical-stretch: 1;
+                cores: root.cores;
+                line: root.cpu-line;
+                area: root.cpu-area;
+                facts: root.cpu-facts;
+            }
+
+            if root.current-page == 2: MemoryStoragePage {
+                vertical-stretch: 1;
+                memory-facts: root.memory-facts;
+                memory-line: root.memory-line;
+                memory-area: root.memory-area;
+                drives: root.drives;
+                read-line: root.disk-read-line;
+                read-area: root.disk-read-area;
+                write-line: root.disk-write-line;
+                disk-facts: root.disk-facts;
+            }
+
+            if root.current-page > 2: Text {
+                vertical-stretch: 1;
+                text: "Arrives in a later phase.";
+                color: Theme.text-muted;
+                vertical-alignment: top;
             }
         }
     }
