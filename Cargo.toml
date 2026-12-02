@@ -4,7 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+diesel = { version = "2.4.0", default-features = false, features = ["sqlite"] }
+diesel_migrations = { version = "2.4.0", features = ["sqlite"] }
 dirs = "7.0.0"
+libsqlite3-sys = { version = "0.40.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
 toml = "1.2.3"

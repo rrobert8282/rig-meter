@@ -1,0 +1,103 @@
+//! The writer thread owns the only write connection. It averages incoming 1-second samples into 5-second rows,
+//! inserts each finished bucket in one transaction, and runs maintenance once a minute.
+
+use super::{maintenance, samples};
+use crate::sample::{Sample, unix_now};
+use diesel::SqliteConnection;
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const BUCKET_SECONDS: i64 = 5;
+const MAINTENANCE_SECONDS: i64 = 60;
+
+pub enum Message {
+    Samples(Vec<Sample>),
+}
+
+/// Averages samples into fixed 5-second buckets, stamped with the bucket's start.
+#[derive(Default)]
+pub struct Averager {
+    bucket: i64,
+    sums: HashMap<String, (f64, u32)>,
+}
+
+impl Averager {
+    /// Adds a sample; returns the previous bucket's averages when the sample starts a new bucket.
+    pub fn add(&mut self, sample: Sample) -> Vec<Sample> {
+        let bucket = sample.ts - sample.ts.rem_euclid(BUCKET_SECONDS);
+        let finished = if bucket != self.bucket {
+            self.take()
+        } else {
+            Vec::new()
+        };
+        self.bucket = bucket;
+        let (sum, count) = self.sums.entry(sample.key).or_insert((0.0, 0));
+        *sum += sample.value;
+        *count += 1;
+        finished
+    }
+
+    /// The current bucket's averages, leaving the averager empty.
+    pub fn take(&mut self) -> Vec<Sample> {
+        let ts = self.bucket;
+        self.sums
+            .drain()
+            .map(|(key, (sum, count))| Sample {
+                key,
+                ts,
+                value: sum / f64::from(count),
+            })
+            .collect()
+    }
+}
+
+pub fn spawn(conn: SqliteConnection, messages: Receiver<Message>) -> JoinHandle<()> {
+    thread::Builder::new()
+        .name("writer".into())
+        .spawn(move || run(conn, messages))
+        .expect("failed to start the writer thread")
+}
+
+fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
+    let mut ids = samples::MetricIds::default();
+    let mut averager = Averager::default();
+    let mut pending = Vec::new();
+    let mut last_maintenance = 0;
+
+    loop {
+        let disconnected = match messages.recv_timeout(Duration::from_secs(1)) {
+            Ok(Message::Samples(batch)) => {
+                for sample in batch {
+                    pending.extend(averager.add(sample));
+                }
+                false
+            }
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => {
+                pending.extend(averager.take());
+                true
+            }
+        };
+
+        if !pending.is_empty() {
+            if let Err(err) = samples::insert(&mut conn, &mut ids, &pending) {
+                eprintln!("writing samples failed: {err}");
+            }
+            pending.clear();
+        }
+
+        let now = unix_now();
+        if disconnected || now - last_maintenance >= MAINTENANCE_SECONDS {
+            if let Err(err) = maintenance::run(&mut conn, now) {
+                eprintln!("database maintenance failed: {err}");
+            }
+            last_maintenance = now;
+        }
+
+        if disconnected {
+            return;
+        }
+    }
+}

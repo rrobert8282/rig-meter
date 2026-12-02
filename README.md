@@ -235,7 +235,7 @@ when inserts are batched. Diesel is the Rust equivalent of a Prisma or Sequelize
 ### Schema
 
 ```
-metrics        id, key ("cpu.package.temp"), label, unit, area
+metrics        id, key ("cpu.package.temp")                labels and units live in code
 samples        metric_id, ts, value                       raw, 5 s averages      PK (metric_id, ts), WITHOUT ROWID
 samples_1m     metric_id, ts, min, avg, max               1-minute rollups       PK (metric_id, ts), WITHOUT ROWID
 samples_1h     metric_id, ts, min, avg, max               1-hour rollups         PK (metric_id, ts), WITHOUT ROWID
@@ -246,14 +246,16 @@ usage_records  the agent token records (one row per Claude request or Qwen call;
 source_offsets path, byte_offset, file_size               incremental log reading
 ```
 
-`ts` is Unix seconds (`INTEGER`): small, fast to index and compare. Metrics are rows, not columns, so a new sensor
+Each table arrives in a migration with the phase that first uses it.
+
+`ts` is Unix seconds (`BIGINT`): small, fast to index and compare. Metrics are rows, not columns, so a new sensor
 needs no migration: it gets a new `metrics` row the first time it's seen.
 
 ### Retention and size
 
 | Table | Kept | Approx. size |
 |---|---|---|
-| `samples` (5 s) | 48 hours | ~60 metrics × 34,560 rows ≈ 2 M rows, ~60 MB |
+| `samples` (5 s) | 48 hours | ~60 metrics × 34,560 rows ≈ 2 M rows, ~52 MB (measured: 26 MB a day) |
 | `samples_1m` | 90 days | ~8 M rows, ~300 MB |
 | `samples_1h` | forever | ~0.5 M rows a year |
 | `process_snaps` | 7 days | ~100 k rows |
@@ -267,6 +269,19 @@ rows in small batches. The UI picks the table that fits the range: Live and 24 h
 
 `journal_mode=WAL`, `synchronous=NORMAL`, `auto_vacuum=INCREMENTAL` (with `incremental_vacuum` after each cleanup),
 `busy_timeout=5000`. Inserts go in one transaction every 5 seconds.
+
+Measured (release build, phase 1): a full day of raw samples, 1 M rows, writes in about 6 s and one metric's day reads
+back in 2 ms. Real use writes 60 rows every 5 seconds.
+
+### Changing the schema
+
+```bash
+diesel migration generate <name>                        # then write up.sql and down.sql
+diesel migration run --database-url /tmp/schema.db      # also regenerates src/db/schema.rs
+diesel migration redo --database-url /tmp/schema.db     # checks down.sql
+```
+
+The app applies new migrations itself on start.
 
 ## Architecture
 
@@ -394,6 +409,7 @@ The app is a Windows binary, built from WSL. `.cargo/config.toml` sets the targe
 ```bash
 sudo apt install mingw-w64                       # once: the Windows linker
 rustup target add x86_64-pc-windows-gnu          # once
+cargo install diesel_cli --no-default-features --features sqlite-bundled   # once, for schema changes
 cargo build --release   # target/x86_64-pc-windows-gnu/release/rig-meter.exe, a single file
 ```
 
