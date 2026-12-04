@@ -54,3 +54,17 @@ fn test_averager_first_sample_at_ts_7() {
     let result = averager.add(Sample::new("a", 7, 1.0));
     assert_eq!(result, Vec::<Sample>::new());
 }
+
+#[test]
+fn test_averager_late_sample_joins_current_bucket() {
+    let mut averager = Averager::default();
+    averager.add(Sample::new("a", 10, 1.0));
+    // From another thread, stamped in the bucket that already finished.
+    assert_eq!(averager.add(Sample::new("b", 9, 4.0)), Vec::<Sample>::new());
+    let mut finished = averager.add(Sample::new("a", 15, 0.0));
+    finished.sort_by_key(|s| s.key.clone());
+    assert_eq!(
+        finished,
+        vec![Sample::new("a", 10, 1.0), Sample::new("b", 10, 4.0)]
+    );
+}

@@ -35,6 +35,15 @@ pub fn mbit(value: f64) -> String {
     }
 }
 
+/// Milliseconds: one decimal below 10 ms, where a LAN ping lives.
+pub fn ms(value: f64) -> String {
+    if value < 10.0 {
+        format!("{value:.1} ms")
+    } else {
+        format!("{value:.0} ms")
+    }
+}
+
 pub fn megabytes_per_s(value: f64) -> String {
     format!("{value:.1} MB/s")
 }

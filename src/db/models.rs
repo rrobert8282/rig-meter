@@ -36,3 +36,18 @@ pub struct UsageRecord {
     pub ok: Option<bool>,
     pub returned_chars: i64,
 }
+
+/// One speed test: measurements, or the error that stopped it.
+#[derive(Debug, Clone, PartialEq, Insertable, Queryable, Selectable)]
+#[diesel(table_name = super::schema::speed_tests)]
+pub struct SpeedTest {
+    pub ts: i64,
+    pub down_mbps: Option<f64>,
+    pub up_mbps: Option<f64>,
+    /// Latency on an idle line, and while the download runs (bufferbloat).
+    pub idle_ms: Option<f64>,
+    pub loaded_ms: Option<f64>,
+    /// The Cloudflare data centre that answered, e.g. "LAX".
+    pub server: Option<String>,
+    pub error: Option<String>,
+}

@@ -239,6 +239,154 @@ export component PowerPage inherits VerticalLayout {
     }
 }
 
+// Ping lines take these colours in order, in the chart and its legend.
+component PingLegend inherits HorizontalLayout {
+    in property <[string]> labels;
+
+    spacing: 16px;
+    alignment: start;
+
+    for label[index] in root.labels: Legend {
+        label: label;
+        color: index == 0 ? Theme.network : index == 1 ? Theme.storage : Theme.gpu;
+    }
+}
+
+export component NetworkPage inherits VerticalLayout {
+    in property <[Tile]> tiles;
+    in property <string> down-area;
+    in property <string> down-line;
+    in property <string> up-line;
+    in property <[string]> ping-labels;
+    in property <string> ping-line1;
+    in property <string> ping-line2;
+    in property <string> ping-line3;
+    in property <string> ping-max;
+    in property <[Fact]> speed-tests;
+    in property <bool> speed-test-running;
+    in property <string> speed-test-status;
+    in property <[Bar]> days;
+    in property <string> note;
+    callback run-speed-test();
+
+    spacing: Theme.spacing;
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+
+        for tile in root.tiles: StatCard {
+            tile: tile;
+            accent: Theme.network;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        vertical-stretch: 1;
+
+        Card {
+            title: "Throughput, last 10 minutes";
+
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                Legend {
+                    label: "Download";
+                    color: Theme.network;
+                }
+
+                Legend {
+                    label: "Upload";
+                    color: Theme.storage;
+                }
+            }
+
+            LineChart {
+                vertical-stretch: 1;
+                area: root.down-area;
+                line: root.down-line;
+                accent: Theme.network;
+                line2: root.up-line;
+                accent2: Theme.storage;
+            }
+        }
+
+        Card {
+            title: "Ping, last 10 minutes (0–" + root.ping-max + ")";
+
+            PingLegend {
+                labels: root.ping-labels;
+            }
+
+            LineChart {
+                vertical-stretch: 1;
+                line: root.ping-line1;
+                accent: Theme.network;
+                line2: root.ping-line2;
+                accent2: Theme.storage;
+                line3: root.ping-line3;
+                accent3: Theme.gpu;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        vertical-stretch: 1;
+
+        Card {
+            title: "Speed tests";
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                Pill {
+                    text: root.speed-test-running ? "Running…" : "Run now";
+                    selected: true;
+                    clicked => {
+                        if !root.speed-test-running {
+                            root.run-speed-test();
+                        }
+                    }
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.speed-test-status;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+            }
+
+            FactList {
+                facts: root.speed-tests;
+            }
+
+            Rectangle { }
+        }
+
+        Card {
+            title: "Data used per day, last 31 days";
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 3px;
+                for day in root.days: ColumnBar {
+                    bar: day;
+                    accent: Theme.network;
+                }
+            }
+        }
+    }
+
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+}
+
 export component ThermalsPage inherits VerticalLayout {
     in property <[ThermalRow]> left;
     in property <[ThermalRow]> right;

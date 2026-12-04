@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod format;
 pub mod live;
+pub mod network_page;
 pub mod power_page;
 pub mod sample;
 pub mod status;

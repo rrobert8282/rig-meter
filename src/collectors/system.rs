@@ -144,6 +144,12 @@ pub fn counter_delta(previous: u64, current: u64) -> u64 {
     current.saturating_sub(previous)
 }
 
+/// Hyper-V and WSL adapters (`vEthernet (WSL)`) and loopback carry traffic that a physical adapter also counts;
+/// totals leave them out.
+pub fn is_virtual_interface(name: &str) -> bool {
+    name.starts_with("vEthernet") || name.contains("Loopback")
+}
+
 pub fn mbit_per_s(bytes: u64, seconds: f64) -> f64 {
     if seconds <= 0.0 {
         return 0.0;

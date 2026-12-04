@@ -5,8 +5,10 @@ pub mod disk_io;
 pub mod gpu;
 pub mod lhm;
 mod pdh;
+pub mod ping;
 pub mod power;
 pub mod processes;
+pub mod speedtest;
 pub mod system;
 
 use crate::config::Config;

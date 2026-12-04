@@ -1,8 +1,8 @@
 //! The writer thread owns the only write connection. It averages incoming 1-second samples into 5-second rows,
 //! inserts each finished bucket in one transaction, and runs maintenance once a minute.
 
-use super::models::UsageRecord;
-use super::{maintenance, samples, usage};
+use super::models::{SpeedTest, UsageRecord};
+use super::{maintenance, network, samples, usage};
 use crate::sample::{Sample, unix_now};
 use diesel::SqliteConnection;
 use std::collections::HashMap;
@@ -21,6 +21,7 @@ pub enum Message {
         records: Vec<UsageRecord>,
         offsets: Vec<(String, i64)>,
     },
+    SpeedTest(SpeedTest),
     /// Save what's pending and exit, even if other threads still hold a sender.
     Stop,
 }
@@ -34,8 +35,10 @@ pub struct Averager {
 
 impl Averager {
     /// Adds a sample; returns the previous bucket's averages when the sample starts a new bucket.
+    /// A late sample (from another thread, stamped just before the bucket changed) joins the current bucket:
+    /// reopening a finished one would replace its stored average with a partial one.
     pub fn add(&mut self, sample: Sample) -> Vec<Sample> {
-        let bucket = sample.ts - sample.ts.rem_euclid(BUCKET_SECONDS);
+        let bucket = (sample.ts - sample.ts.rem_euclid(BUCKET_SECONDS)).max(self.bucket);
         let finished = if bucket != self.bucket {
             self.take()
         } else {
@@ -86,6 +89,12 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
             Ok(Message::Usage { records, offsets }) => {
                 if let Err(err) = usage::store(&mut conn, &records, &offsets) {
                     eprintln!("writing usage failed: {err}");
+                }
+                false
+            }
+            Ok(Message::SpeedTest(test)) => {
+                if let Err(err) = network::insert_speed_test(&mut conn, &test) {
+                    eprintln!("writing a speed test failed: {err}");
                 }
                 false
             }

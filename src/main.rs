@@ -1,9 +1,10 @@
 #![windows_subsystem = "windows"]
 
 use rig_meter::agents_page::AgentsPage;
-use rig_meter::collectors::{self, agents};
+use rig_meter::collectors::{self, agents, ping, speedtest};
 use rig_meter::config::{self, Config};
-use rig_meter::db::{self, writer};
+use rig_meter::db::{self, network, writer};
+use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::ui::AppWindow;
 use rig_meter::ui_bridge;
@@ -42,11 +43,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let agents_status = agents::Status::default();
     let hardware = collectors::SharedHardware::default();
 
-    // Two connections: the writer's (which first says where the logs were left off) and the Agents page's.
+    // The writer's connection first says where the logs were left off and when the last speed test ran; each page
+    // that reads history has its own.
     let mut offsets = HashMap::new();
+    let mut last_speed_test = None;
     let writer = match open_database() {
         Ok(mut conn) => {
             offsets = db::usage::offsets(&mut conn).unwrap_or_default();
+            last_speed_test = network::last_speed_test_ts(&mut conn).unwrap_or_default();
             Some(writer::spawn(conn, db_receiver))
         }
         Err(err) => {
@@ -56,6 +60,12 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let agents_page = AgentsPage::new(open_database().ok(), agents_status.skipped.clone());
     let power_page = PowerPage::new(open_database().ok());
+    let speedtest = speedtest::spawn(
+        config.network.speedtest_minutes,
+        last_speed_test,
+        db_sender.clone(),
+    );
+    let network_page = NetworkPage::new(open_database().ok(), speedtest);
 
     agents::spawn(
         config.agents.clone(),
@@ -63,6 +73,16 @@ fn main() -> Result<(), slint::PlatformError> {
         agents_status.clone(),
         db_sender.clone(),
     );
+    if ping::spawn(
+        config.network.ping_targets.clone(),
+        ui_sender.clone(),
+        db_sender.clone(),
+    )
+    .is_none()
+        && !config.network.ping_targets.is_empty()
+    {
+        problems.push("Ping isn't available.".into());
+    }
     collectors::spawn(
         ui_sender,
         db_sender.clone(),
@@ -76,6 +96,7 @@ fn main() -> Result<(), slint::PlatformError> {
         config,
         agents_page,
         power_page,
+        network_page,
         hardware,
     );
 

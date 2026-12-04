@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow } from "widgets.slint";
-import { AgentsPage, CpuGpuPage, MemoryStoragePage, OverviewPage, PowerPage, ThermalsPage } from "pages.slint";
+import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ThermalsPage } from "pages.slint";
 
 export { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
 
@@ -63,6 +63,22 @@ export component AppWindow inherits Window {
     in property <[Fact]> cpu-facts;
     in property <[Fact]> gpu-facts;
     in property <string> cpu-note;
+
+    in property <[Tile]> network-tiles;
+    in property <string> network-down-area;
+    in property <string> network-down-line;
+    in property <string> network-up-line;
+    in property <[string]> ping-labels;
+    in property <string> ping-line1;
+    in property <string> ping-line2;
+    in property <string> ping-line3;
+    in property <string> ping-max;
+    in property <[Fact]> speed-tests;
+    in property <bool> speed-test-running;
+    in property <string> speed-test-status;
+    in property <[Bar]> network-days;
+    in property <string> network-note;
+    callback run-speed-test();
 
     in property <[Tile]> power-tiles;
     in property <string> power-area;
@@ -201,6 +217,27 @@ export component AppWindow inherits Window {
                 disk-facts: root.disk-facts;
             }
 
+            if root.current-page == 3: NetworkPage {
+                vertical-stretch: 1;
+                tiles: root.network-tiles;
+                down-area: root.network-down-area;
+                down-line: root.network-down-line;
+                up-line: root.network-up-line;
+                ping-labels: root.ping-labels;
+                ping-line1: root.ping-line1;
+                ping-line2: root.ping-line2;
+                ping-line3: root.ping-line3;
+                ping-max: root.ping-max;
+                speed-tests: root.speed-tests;
+                speed-test-running: root.speed-test-running;
+                speed-test-status: root.speed-test-status;
+                days: root.network-days;
+                note: root.network-note;
+                run-speed-test => {
+                    root.run-speed-test();
+                }
+            }
+
             if root.current-page == 4: PowerPage {
                 vertical-stretch: 1;
                 tiles: root.power-tiles;
@@ -239,7 +276,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.current-page == 3 || root.current-page == 6: Text {
+            if root.current-page == 6: Text {
                 vertical-stretch: 1;
                 text: "Arrives in a later phase.";
                 color: Theme.text-muted;

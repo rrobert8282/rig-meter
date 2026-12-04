@@ -113,3 +113,20 @@ fn test_live_names_skip_stale_keys() {
 
     assert_eq!(live.names("drive"), vec!["C:"]);
 }
+
+#[test]
+fn test_chart_spaced_line_path() {
+    use rig_meter::chart::spaced_line_path;
+
+    // Newest on the right edge, each value `step` slots from the next.
+    assert_eq!(
+        spaced_line_path(&[0.0, 100.0], 5, 600, 100.0),
+        "M594 100.0 L599 0.0"
+    );
+    // 600 slots hold 120 values 5 apart; older ones are dropped.
+    let values = vec![50.0; 200];
+    let path = spaced_line_path(&values, 5, 600, 100.0);
+    assert_eq!(path.matches(['M', 'L']).count(), 120);
+    assert!(path.starts_with("M4 50.0"));
+    assert_eq!(spaced_line_path(&[], 5, 600, 100.0), "");
+}

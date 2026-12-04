@@ -41,6 +41,14 @@ mod format_test {
     }
 
     #[test]
+    fn test_format_ms() {
+        assert_eq!(format::ms(0.42), "0.4 ms");
+        assert_eq!(format::ms(9.94), "9.9 ms");
+        assert_eq!(format::ms(10.0), "10 ms");
+        assert_eq!(format::ms(123.6), "124 ms");
+    }
+
+    #[test]
     fn test_format_mbit() {
         assert_eq!(format::mbit(0.0), "0 kbit/s");
         assert_eq!(format::mbit(0.5), "500 kbit/s");

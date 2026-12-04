@@ -3,15 +3,21 @@
 use std::fmt::Write;
 
 pub fn line_path(values: &[f64], slots: usize, max: f64) -> String {
-    let shown = &values[values.len().saturating_sub(slots)..];
-    let first_x = slots - shown.len();
+    spaced_line_path(values, 1, slots, max)
+}
+
+/// A line for values that come every `step` slots (a ping every 5 seconds on a 1-second chart).
+pub fn spaced_line_path(values: &[f64], step: usize, slots: usize, max: f64) -> String {
+    let fit = (slots.saturating_sub(1) / step + 1).min(slots);
+    let shown = &values[values.len().saturating_sub(fit)..];
     let mut path = String::with_capacity(shown.len() * 12);
     for (i, &value) in shown.iter().enumerate() {
         if i > 0 {
             path.push(' ');
         }
         let command = if i == 0 { 'M' } else { 'L' };
-        let _ = write!(path, "{command}{} {:.1}", first_x + i, y(value, max));
+        let x = slots - 1 - (shown.len() - 1 - i) * step;
+        let _ = write!(path, "{command}{x} {:.1}", y(value, max));
     }
     path
 }

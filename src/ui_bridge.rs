@@ -1,10 +1,11 @@
 //! Feeds the window: once a second it drains the collector's batches and fills the visible page.
-//! With `agents_page`, the only code that knows Slint's generated types.
+//! With the `*_page.rs` files, the only code that knows Slint's generated types.
 
 use crate::agents_page::AgentsPage;
 use crate::collectors::{Hardware, LhmState, SharedHardware};
 use crate::config::Config;
 use crate::live::{Live, WINDOW};
+use crate::network_page::{self, NetworkPage, Traffic};
 use crate::power_page::PowerPage;
 use crate::sample::Sample;
 use crate::status::level;
@@ -19,6 +20,7 @@ use std::time::Duration;
 const OVERVIEW: i32 = 0;
 const CPU: i32 = 1;
 const MEMORY_STORAGE: i32 = 2;
+const NETWORK: i32 = 3;
 const POWER: i32 = 4;
 const THERMALS: i32 = 5;
 const AGENTS: i32 = 7;
@@ -34,6 +36,7 @@ struct State {
     config: Config,
     agents: AgentsPage,
     power: PowerPage,
+    network: NetworkPage,
     hardware: SharedHardware,
     ticks: u32,
 }
@@ -45,6 +48,7 @@ pub fn start(
     config: Config,
     agents: AgentsPage,
     power: PowerPage,
+    network: NetworkPage,
     hardware: SharedHardware,
 ) -> Timer {
     let state = Rc::new(RefCell::new(State {
@@ -53,6 +57,7 @@ pub fn start(
         config,
         agents,
         power,
+        network,
         hardware,
         ticks: 0,
     }));
@@ -86,6 +91,11 @@ pub fn start(
                 state.borrow_mut().agents.sort_by(&window, column as usize);
             }
         }
+    });
+
+    window.on_run_speed_test({
+        let state = state.clone();
+        move || state.borrow().network.run_test()
     });
 
     let timer = Timer::default();
@@ -127,11 +137,13 @@ fn show(window: &AppWindow, state: &mut State) {
             window.set_gpu_tile(gpu_tile(live, &hardware, config));
             window.set_memory_tile(memory_tile(live));
             window.set_storage_tile(storage_tile(live, config));
-            window.set_network_tile(network_tile(live));
+            let today = state.network.today();
+            window.set_network_tile(network_tile(live, config, today));
             window.set_power_tile(power_tile(live, state.power.today_kwh(), config));
         }
         CPU => show_cpu_gpu(window, live, &hardware, config),
         MEMORY_STORAGE => show_memory_storage(window, live, config),
+        NETWORK => state.network.show(window, live, config),
         POWER => state.power.show(window, live, config, &lhm_note(&hardware)),
         THERMALS => show_thermals(window, live, &hardware, config),
         AGENTS => state.agents.refresh(window),
@@ -267,7 +279,7 @@ fn storage_tile(live: &Live, config: &Config) -> Tile {
     }
 }
 
-fn network_tile(live: &Live) -> Tile {
+fn network_tile(live: &Live, config: &Config, today: Option<Traffic>) -> Tile {
     let Some(interface) = busiest_interface(live) else {
         return Tile {
             title: "Network".into(),
@@ -277,14 +289,31 @@ fn network_tile(live: &Live) -> Tile {
     };
     let down = live.values(&format!("net.{interface}.down"));
     let up = live.latest(&format!("net.{interface}.up")).unwrap_or(0.0);
+    let internet = network_page::internet_target(config);
+    let ping = internet.and_then(|target| live.latest(&format!("ping.{target}.latency")));
+    let loss = internet.and_then(|target| live.latest(&format!("ping.{target}.loss")));
+    let detail = [
+        Some(format!("↑ {}", format::mbit(up))),
+        ping.map(|ms| format!("ping {}", format::ms(ms))),
+        today.map(|traffic| format!("{} today", format::bytes(traffic.total()))),
+    ];
     let (line, area) = sparkline(&down, chart::scale(&down, 1.0));
     Tile {
         title: "Network".into(),
         value: format!("↓ {}", format::mbit(down.last().copied().unwrap_or(0.0))).into(),
-        detail: format!("↑ {} · {interface}", format::mbit(up)).into(),
+        detail: detail
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .into(),
         line,
         area,
-        level: 0,
+        level: level_of(
+            loss,
+            config.alerts.packet_loss_pct / 2.0,
+            config.alerts.packet_loss_pct,
+        ),
     }
 }
 
@@ -531,7 +560,7 @@ fn core_count(live: &Live) -> usize {
 }
 
 /// The interface that moved the most data in the last 10 minutes: the one worth showing.
-fn busiest_interface(live: &Live) -> Option<String> {
+pub fn busiest_interface(live: &Live) -> Option<String> {
     let traffic = |name: &String| -> f64 {
         ["down", "up"]
             .iter()

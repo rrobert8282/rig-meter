@@ -43,6 +43,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    speed_tests (id) {
+        id -> Integer,
+        ts -> BigInt,
+        down_mbps -> Nullable<Double>,
+        up_mbps -> Nullable<Double>,
+        idle_ms -> Nullable<Double>,
+        loaded_ms -> Nullable<Double>,
+        server -> Nullable<Text>,
+        error -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
     usage_records (id) {
         id -> Integer,
         dedupe_key -> Text,
@@ -71,5 +84,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     samples_1h,
     samples_1m,
     source_offsets,
+    speed_tests,
     usage_records,
 );

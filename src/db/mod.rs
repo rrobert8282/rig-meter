@@ -2,6 +2,7 @@
 
 pub mod maintenance;
 pub mod models;
+pub mod network;
 pub mod samples;
 pub mod schema;
 pub mod usage;
