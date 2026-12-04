@@ -186,6 +186,10 @@ export component AppWindow inherits Window {
         VerticalLayout {
             padding: 24px;
             spacing: 16px;
+            // The window's size limits come from this layout. A row built from an empty list (no bars yet) has a
+            // maximum width of 0, which would make Windows shrink a maximized window to its minimum: never limit.
+            max-width: 100000px;
+            max-height: 100000px;
 
             HorizontalLayout {
                 spacing: 16px;
