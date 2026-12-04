@@ -25,6 +25,11 @@ export struct Fact {
 export component Card inherits Rectangle {
     in property <string> title;
 
+    // Cards side by side share the row evenly, whatever their content: text that changes every second must not
+    // resize the row (or, in a maximized window, the window's minimum size).
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+
     background: Theme.surface;
     border-radius: Theme.radius;
     border-width: 1px;
@@ -131,6 +136,7 @@ export component TileView inherits Card {
     HorizontalLayout {
         Text {
             text: root.tile.title;
+            overflow: elide;
             color: Theme.text-muted;
             font-size: 12px;
             font-weight: 600;
@@ -146,6 +152,7 @@ export component TileView inherits Card {
 
     Text {
         text: root.tile.value;
+        overflow: elide;
         color: Theme.text;
         font-size: 28px;
         font-weight: 600;
@@ -153,6 +160,7 @@ export component TileView inherits Card {
 
     Text {
         text: root.tile.detail;
+        overflow: elide;
         color: Theme.text-muted;
     }
 
@@ -181,6 +189,7 @@ export component BarRow inherits VerticalLayout {
         Text {
             horizontal-stretch: 1;
             text: root.bar.text;
+            overflow: elide;
             color: Theme.text-muted;
             horizontal-alignment: right;
         }
@@ -245,6 +254,7 @@ export component FactList inherits VerticalLayout {
         Text {
             horizontal-stretch: 1;
             text: fact.value;
+            overflow: elide;
             color: Theme.text;
             horizontal-alignment: right;
         }
@@ -322,6 +332,7 @@ export component StatCard inherits Card {
 
             Text {
                 text: root.tile.title;
+                overflow: elide;
                 color: Theme.text-muted;
                 font-size: 12px;
                 font-weight: 600;
@@ -329,6 +340,7 @@ export component StatCard inherits Card {
 
             Text {
                 text: root.tile.value;
+                overflow: elide;
                 color: Theme.text;
                 font-size: 24px;
                 font-weight: 600;
@@ -336,6 +348,7 @@ export component StatCard inherits Card {
 
             Text {
                 text: root.tile.detail;
+                overflow: elide;
                 color: Theme.text-muted;
             }
         }

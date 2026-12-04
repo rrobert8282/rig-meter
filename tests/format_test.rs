@@ -17,6 +17,15 @@ mod format_test {
     }
 
     #[test]
+    fn test_format_negative_zero() {
+        // Summing nothing gives -0.0.
+        let nothing: f64 = std::iter::empty::<f64>().sum();
+        assert_eq!(format::kwh(nothing), "0.000 kWh");
+        assert_eq!(format::money(nothing, "USD"), "0.00 USD");
+        assert_eq!(format::bytes(nothing), "0 B");
+    }
+
+    #[test]
     fn test_format_bytes() {
         assert_eq!(format::bytes(0.0), "0 B");
         assert_eq!(format::bytes(512.0), "512 B");

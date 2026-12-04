@@ -267,6 +267,8 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 - One accent per area, the same on every page: CPU `#4F8CFF`, GPU `#A970FF`, memory `#2BC4A8`, storage `#5FB3C8`,
   network `#3FCF8E`, power `#F5A524`. Warning `#F5A524`, critical `#F7555B`.
 - Agents page: Claude `#E07A5F`, Qwen `#E46FB4`, opencode `#6CC4E8`.
+- Cards side by side share their row evenly, and text that changes every second is elided rather than allowed to
+  widen its card, so a reading gaining a digit never moves the layout.
 - Numbers in a tabular (monospaced digits) font so they don't jitter while updating; short forms in tiles
   (`12.4k`, `1.2M`, `3.4 GB`).
 - Status dots: green / amber / red against the thresholds in the config.
@@ -520,6 +522,10 @@ it at login, next to LibreHardwareMonitor's.
   chart paths, the 10-minute window and stale values.
 - Collectors: smoke tests against the real Windows APIs (they run on Windows through WSL interop).
 - The UI itself isn't unit-tested; keep logic out of `ui_bridge.rs` and the `.slint` files so it doesn't need to be.
+- To look at a page without a screen, `examples/snapshot.rs` renders it offscreen (Slint's software renderer) with
+  made-up readings and writes three frames, a second apart, as BMP files:
+  `cargo run --example snapshot -- <page number> <width> <height> <Windows output folder> [start second]`. Comparing
+  frames shows layouts that move as values change.
 
 ## Out of scope (for now)
 

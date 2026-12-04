@@ -18,6 +18,18 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+/// Sidebar entries; their order is the page numbers below and in `ui/app.slint`.
+pub const PAGES: [&str; 8] = [
+    "Overview",
+    "CPU & GPU",
+    "Memory & Storage",
+    "Network",
+    "Power",
+    "Thermals",
+    "Processes",
+    "Agents",
+];
+
 const OVERVIEW: i32 = 0;
 const CPU: i32 = 1;
 const MEMORY_STORAGE: i32 = 2;

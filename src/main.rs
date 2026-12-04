@@ -15,17 +15,6 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
 use std::sync::mpsc;
 
-const PAGES: [&str; 8] = [
-    "Overview",
-    "CPU & GPU",
-    "Memory & Storage",
-    "Network",
-    "Power",
-    "Thermals",
-    "Processes",
-    "Agents",
-];
-
 fn main() -> Result<(), slint::PlatformError> {
     // Problems never stop the app: it runs with what works and says what doesn't.
     let mut problems = Vec::new();
@@ -36,7 +25,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     use_dark_title_bar()?;
     let window = AppWindow::new()?;
-    let pages: Vec<SharedString> = PAGES.iter().map(|&page| page.into()).collect();
+    let pages: Vec<SharedString> = ui_bridge::PAGES.iter().map(|&page| page.into()).collect();
     window.set_pages(ModelRc::new(VecModel::from(pages)));
 
     let (ui_sender, ui_receiver) = mpsc::channel();

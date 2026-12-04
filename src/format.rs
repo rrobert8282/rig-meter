@@ -13,6 +13,7 @@ pub fn short(value: f64) -> String {
 
 /// 1023 → "1023 B", 1024 → "1.0 KB", 3 GiB → "3.0 GB". Binary units, as Windows shows them.
 pub fn bytes(value: f64) -> String {
+    let value = without_negative_zero(value);
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let (value, unit) = scaled(value, 1024.0, UNITS.len());
     if unit == 0 {
@@ -71,6 +72,7 @@ pub fn rpm(value: f64) -> String {
 
 /// Small amounts get more decimals: 0.042 → "0.042 kWh", 1.5 → "1.50 kWh", 31.2 → "31.2 kWh".
 pub fn kwh(value: f64) -> String {
+    let value = without_negative_zero(value);
     if value < 1.0 {
         format!("{value:.3} kWh")
     } else if value < 10.0 {
@@ -82,6 +84,7 @@ pub fn kwh(value: f64) -> String {
 
 /// The currency is only a label: 1.5 and "EUR" → "1.50 EUR".
 pub fn money(value: f64, currency: &str) -> String {
+    let value = without_negative_zero(value);
     format!("{value:.2} {currency}")
 }
 
@@ -119,4 +122,9 @@ fn displayed(value: f64, unit: usize) -> f64 {
     } else {
         (value * 10.0).round() / 10.0
     }
+}
+
+/// Summing no floats gives -0.0, which would print as "-0.000".
+fn without_negative_zero(value: f64) -> f64 {
+    if value == 0.0 { 0.0 } else { value }
 }
