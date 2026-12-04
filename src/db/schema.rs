@@ -8,6 +8,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    process_snaps (ts, name) {
+        ts -> BigInt,
+        name -> Text,
+        count -> Integer,
+        cpu_pct -> Double,
+        mem_mb -> Double,
+    }
+}
+
+diesel::table! {
     samples (metric_id, ts) {
         metric_id -> Integer,
         ts -> BigInt,
@@ -80,6 +90,7 @@ diesel::joinable!(samples_1m -> metrics (metric_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     metrics,
+    process_snaps,
     samples,
     samples_1h,
     samples_1m,

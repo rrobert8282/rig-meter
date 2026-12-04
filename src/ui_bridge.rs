@@ -2,11 +2,12 @@
 //! With the `*_page.rs` files, the only code that knows Slint's generated types.
 
 use crate::agents_page::AgentsPage;
-use crate::collectors::{Hardware, LhmState, SharedHardware};
+use crate::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
 use crate::config::Config;
 use crate::live::{Live, WINDOW};
 use crate::network_page::{self, NetworkPage, Traffic};
 use crate::power_page::PowerPage;
+use crate::processes_page::ProcessesPage;
 use crate::sample::Sample;
 use crate::status::level;
 use crate::ui::{AppWindow, Bar, Fact, ThermalRow, Tile};
@@ -23,6 +24,7 @@ const MEMORY_STORAGE: i32 = 2;
 const NETWORK: i32 = 3;
 const POWER: i32 = 4;
 const THERMALS: i32 = 5;
+const PROCESSES: i32 = 6;
 const AGENTS: i32 = 7;
 /// The Agents page reads the database, which only changes every few seconds.
 const AGENTS_EVERY_TICKS: u32 = 5;
@@ -30,14 +32,21 @@ const MB: f64 = 1_048_576.0;
 const GB: f64 = 1_073_741_824.0;
 const NO_VALUE: &str = "—";
 
+/// The pages that keep state of their own (a database connection, a selection).
+pub struct Pages {
+    pub agents: AgentsPage,
+    pub power: PowerPage,
+    pub network: NetworkPage,
+    pub processes: ProcessesPage,
+}
+
 struct State {
     live: Live,
     samples: Receiver<Vec<Sample>>,
     config: Config,
-    agents: AgentsPage,
-    power: PowerPage,
-    network: NetworkPage,
+    pages: Pages,
     hardware: SharedHardware,
+    top: SharedProcesses,
     ticks: u32,
 }
 
@@ -46,19 +55,17 @@ pub fn start(
     window: &AppWindow,
     samples: Receiver<Vec<Sample>>,
     config: Config,
-    agents: AgentsPage,
-    power: PowerPage,
-    network: NetworkPage,
+    pages: Pages,
     hardware: SharedHardware,
+    top: SharedProcesses,
 ) -> Timer {
     let state = Rc::new(RefCell::new(State {
         live: Live::default(),
         samples,
         config,
-        agents,
-        power,
-        network,
+        pages,
         hardware,
+        top,
         ticks: 0,
     }));
 
@@ -78,7 +85,7 @@ pub fn start(
         let window = window.as_weak();
         move || {
             if let Some(window) = window.upgrade() {
-                state.borrow_mut().agents.refresh(&window);
+                state.borrow_mut().pages.agents.refresh(&window);
             }
         }
     });
@@ -88,14 +95,42 @@ pub fn start(
         let window = window.as_weak();
         move |column| {
             if let Some(window) = window.upgrade() {
-                state.borrow_mut().agents.sort_by(&window, column as usize);
+                state
+                    .borrow_mut()
+                    .pages
+                    .agents
+                    .sort_by(&window, column as usize);
             }
         }
     });
 
     window.on_run_speed_test({
         let state = state.clone();
-        move || state.borrow().network.run_test()
+        move || state.borrow().pages.network.run_test()
+    });
+
+    window.on_processes_pick({
+        let state = state.clone();
+        let window = window.as_weak();
+        move |fraction| {
+            if let Some(window) = window.upgrade() {
+                let mut state = state.borrow_mut();
+                state.pages.processes.pick(fraction);
+                show(&window, &mut state);
+            }
+        }
+    });
+
+    window.on_processes_now({
+        let state = state.clone();
+        let window = window.as_weak();
+        move || {
+            if let Some(window) = window.upgrade() {
+                let mut state = state.borrow_mut();
+                state.pages.processes.show_now();
+                show(&window, &mut state);
+            }
+        }
     });
 
     let timer = Timer::default();
@@ -132,21 +167,28 @@ fn show(window: &AppWindow, state: &mut State) {
     let config = &state.config;
     match window.get_current_page() {
         OVERVIEW => {
-            state.power.refresh();
+            state.pages.power.refresh();
             window.set_cpu_tile(cpu_tile(live, config));
             window.set_gpu_tile(gpu_tile(live, &hardware, config));
             window.set_memory_tile(memory_tile(live));
             window.set_storage_tile(storage_tile(live, config));
-            let today = state.network.today();
+            let today = state.pages.network.today();
             window.set_network_tile(network_tile(live, config, today));
-            window.set_power_tile(power_tile(live, state.power.today_kwh(), config));
+            window.set_power_tile(power_tile(live, state.pages.power.today_kwh(), config));
         }
         CPU => show_cpu_gpu(window, live, &hardware, config),
         MEMORY_STORAGE => show_memory_storage(window, live, config),
-        NETWORK => state.network.show(window, live, config),
-        POWER => state.power.show(window, live, config, &lhm_note(&hardware)),
+        NETWORK => state.pages.network.show(window, live, config),
+        POWER => state
+            .pages
+            .power
+            .show(window, live, config, &lhm_note(&hardware)),
         THERMALS => show_thermals(window, live, &hardware, config),
-        AGENTS => state.agents.refresh(window),
+        PROCESSES => {
+            let top = state.top.lock().map(|top| top.clone()).unwrap_or_default();
+            state.pages.processes.show(window, live, &top);
+        }
+        AGENTS => state.pages.agents.refresh(window),
         _ => {}
     }
 }

@@ -51,3 +51,17 @@ pub struct SpeedTest {
     pub server: Option<String>,
     pub error: Option<String>,
 }
+
+/// One process name's share of the machine: all its instances together.
+#[derive(Debug, Clone, PartialEq, Insertable, Queryable, Selectable)]
+#[diesel(table_name = super::schema::process_snaps)]
+pub struct ProcessRow {
+    pub ts: i64,
+    pub name: String,
+    /// Running instances.
+    pub count: i32,
+    /// Share of the whole CPU (all cores), 0–100.
+    pub cpu_pct: f64,
+    /// Private working set, as Task Manager's "Memory" column.
+    pub mem_mb: f64,
+}

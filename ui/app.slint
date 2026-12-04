@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow } from "widgets.slint";
-import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ThermalsPage } from "pages.slint";
+import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, ThermalsPage } from "pages.slint";
 
 export { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
 
@@ -100,6 +100,17 @@ export component AppWindow inherits Window {
     in property <string> disk-read-area;
     in property <string> disk-write-line;
     in property <[Fact]> disk-facts;
+
+    in property <[Bar]> processes-cpu;
+    in property <[Bar]> processes-memory;
+    in property <string> processes-day-line;
+    in property <string> processes-day-area;
+    in property <string> processes-marker;
+    in property <bool> processes-picked;
+    in property <string> processes-when;
+    in property <string> processes-note;
+    callback processes-pick(float);
+    callback processes-now();
 
     in-out property <int> agents-range: 1;
     in property <[string]> agents-projects;
@@ -276,11 +287,22 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.current-page == 6: Text {
+            if root.current-page == 6: ProcessesPage {
                 vertical-stretch: 1;
-                text: "Arrives in a later phase.";
-                color: Theme.text-muted;
-                vertical-alignment: top;
+                by-cpu: root.processes-cpu;
+                by-memory: root.processes-memory;
+                day-line: root.processes-day-line;
+                day-area: root.processes-day-area;
+                marker: root.processes-marker;
+                picked: root.processes-picked;
+                when: root.processes-when;
+                note: root.processes-note;
+                pick(fraction) => {
+                    root.processes-pick(fraction);
+                }
+                show-now => {
+                    root.processes-now();
+                }
             }
         }
     }

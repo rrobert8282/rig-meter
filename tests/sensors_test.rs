@@ -343,3 +343,11 @@ fn test_format_sensor_units() {
     assert_eq!(format::kwh(31.24), "31.2 kWh");
     assert_eq!(format::money(1.5, "EUR"), "1.50 EUR");
 }
+
+#[test]
+fn test_power_page_loads_on_first_refresh() {
+    let mut page = rig_meter::power_page::PowerPage::new(Some(db::open(":memory:").unwrap()));
+    assert_eq!(page.today_kwh(), None);
+    page.refresh();
+    assert_eq!(page.today_kwh(), Some(0.0));
+}

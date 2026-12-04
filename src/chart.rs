@@ -43,3 +43,34 @@ fn y(value: f64, max: f64) -> f64 {
     }
     100.0 - (value / max).clamp(0.0, 1.0) * 100.0
 }
+
+/// Averages `(ts, value)` points into `slots` equal slices of `from..to`, oldest first. A slice without points
+/// (the PC was off) is 0.
+pub fn resample(points: &[(i64, f64)], from: i64, to: i64, slots: usize) -> Vec<f64> {
+    if slots == 0 {
+        return Vec::new();
+    }
+    let mut sums = vec![(0.0, 0u32); slots];
+    let span = (to - from).max(1) as f64;
+    for &(ts, value) in points.iter().filter(|&&(ts, _)| ts >= from && ts < to) {
+        let slot = (((ts - from) as f64 / span) * slots as f64) as usize;
+        let (sum, count) = &mut sums[slot.min(slots - 1)];
+        *sum += value;
+        *count += 1;
+    }
+    sums.into_iter()
+        .map(|(sum, count)| {
+            if count > 0 {
+                sum / f64::from(count)
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// A full-height band, 3 slots wide, marking a moment.
+pub fn marker_path(slot: usize) -> String {
+    let right = slot + 3;
+    format!("M{slot} 0 L{right} 0 L{right} 100 L{slot} 100 Z")
+}

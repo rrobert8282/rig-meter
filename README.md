@@ -41,7 +41,7 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | Power | Energy and cost per day / month | kWh, currency | integrated from the above | — |
 | Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 1 s |
 | System | Uptime, process count | | `sysinfo` | 60 s |
-| System | Top 10 processes by CPU and by memory | %, MB | `sysinfo` | snapshot every 60 s |
+| System | Top 10 processes by CPU and by memory, grouped by name | %, MB | Windows PDH counters | 5 s, stored every 60 s |
 | Agents | Claude Code, Qwen and opencode token usage | tokens | log files, opencode's database ([Agents](#agents-token-meter)) | 5 s |
 
 ### Tier 2
@@ -257,7 +257,7 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 | **Network** | Live up/down chart, latency/jitter/loss chart, speed test history with a "Run now" button, data used per day. |
 | **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the range. |
-| **Processes** | Top processes now, and the snapshot at any point you click on a chart elsewhere. |
+| **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
 | **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output), tokens-per-day stacked bars, sortable session table. |
 
 ### Style
@@ -300,7 +300,7 @@ samples        metric_id, ts, value                       raw, 5 s averages     
 samples_1m     metric_id, ts, min, avg, max               1-minute rollups       PK (metric_id, ts), WITHOUT ROWID
 samples_1h     metric_id, ts, min, avg, max               1-hour rollups         PK (metric_id, ts), WITHOUT ROWID
 speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
-process_snaps  ts, rank, name, pid, cpu_pct, mem_mb
+process_snaps  ts, name, count, cpu_pct, mem_mb           top processes per minute PK (ts, name), WITHOUT ROWID
 events         id, ts, kind (alert, alert_cleared, boot, ip_change, …), metric_id, message
 usage_records  one row per Claude request or Qwen call     columns as UsageRecord below; UNIQUE dedupe_key, index on ts
 source_offsets path, byte_offset                          incremental log reading                WITHOUT ROWID
@@ -318,7 +318,7 @@ needs no migration: it gets a new `metrics` row the first time it's seen.
 | `samples` (5 s) | 48 hours | ~60 metrics × 34,560 rows ≈ 2 M rows, ~52 MB (measured: 26 MB a day) |
 | `samples_1m` | 90 days | ~8 M rows, ~300 MB |
 | `samples_1h` | forever | ~0.5 M rows a year |
-| `process_snaps` | 7 days | ~100 k rows |
+| `process_snaps` | 7 days | at most 20 rows a minute, ~200 k rows |
 | everything else | forever | small |
 
 A rollup job runs every minute in the writer thread: it aggregates finished minutes and hours, then deletes expired
@@ -358,6 +358,7 @@ src/
   ui_bridge.rs         fills the visible page once a second (with the *_page.rs files, the only Slint-aware code)
   agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
   network_page.rs      the Network page: throughput, ping, speed tests, data used per day
+  processes_page.rs    the Processes page: top lists now or at a picked moment, 24-hour CPU chart
   power_page.rs        the Power page: live estimate, energy per day and month (read once a minute)
   thermals.rs          the Thermals page's rows: grouped sensors with min / max
   usage.rs             token sums, ranges, per-day bars, table sorting
@@ -372,7 +373,7 @@ src/
     system.rs          sysinfo: CPU, memory, drives, network counters; commit charge
     pdh.rs             Windows performance counter queries
     disk_io.rs         disk throughput and active time (PDH)
-    processes.rs       process count and WSL memory (PDH)
+    processes.rs       process count, WSL memory, CPU and memory per process name (PDH)
     agents/            the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
     gpu.rs             NVML (NVIDIA)
     lhm.rs             LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
@@ -386,6 +387,7 @@ src/
     samples.rs         write and read samples and rollups
     usage.rs           store usage records and offsets; the Agents page queries
     network.rs         speed test history; traffic sums per day
+    processes.rs       process snapshots
     maintenance.rs     rollups and retention
     writer.rs          the writer thread and the 5-second averager
 migrations/            Diesel migrations
@@ -506,6 +508,8 @@ it at login, next to LibreHardwareMonitor's.
   speed tests stored, newest first, the last one's time.
 - `collectors/power.rs`, `power_page.rs`: the estimate, energy across gaps (a sleeping PC must not count the gap),
   local days, cost; energy for today, the month and 30 days from an in-memory database.
+- `collectors/processes.rs`, `processes_page.rs`, `db/processes.rs`: instances grouped by name and CPU time made a
+  share of all cores; the top lists; the snapshot at or before a moment, and its retention.
 - `thermals.rs`: grouping, min / max over the live window, two balanced columns.
 - `collectors/system.rs`: network byte counter resets (a counter that went down means a reboot or adapter reset).
 - `db/`: migrations run on an empty in-memory DB; rollups give the right min / avg / max; retention deletes only

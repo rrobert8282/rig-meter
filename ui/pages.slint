@@ -509,6 +509,104 @@ export component MemoryStoragePage inherits HorizontalLayout {
     }
 }
 
+export component ProcessesPage inherits VerticalLayout {
+    in property <[Bar]> by-cpu;
+    in property <[Bar]> by-memory;
+    in property <string> day-line;
+    in property <string> day-area;
+    in property <string> marker;
+    in property <bool> picked;
+    in property <string> when;
+    in property <string> note;
+    // How far across the chart the click was, 0–1.
+    callback pick(float);
+    callback show-now();
+
+    spacing: Theme.spacing;
+
+    Card {
+        title: "CPU load, last 24 hours: click to see the processes at that moment";
+        height: 160px;
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            LineChart {
+                width: 100%;
+                height: 100%;
+                line: root.day-line;
+                area: root.day-area;
+                accent: Theme.cpu;
+                marks: root.marker;
+                marks-color: Theme.text.transparentize(40%);
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.pick(self.mouse-x / self.width);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: start;
+
+        Text {
+            text: root.when;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        if root.picked: Pill {
+            text: "Back to now";
+            selected: true;
+            clicked => {
+                root.show-now();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        vertical-stretch: 1;
+
+        Card {
+            title: "By CPU (share of all cores)";
+            horizontal-stretch: 1;
+
+            for bar in root.by-cpu: BarRow {
+                bar: bar;
+                accent: Theme.cpu;
+            }
+
+            Rectangle { }
+        }
+
+        Card {
+            title: "By memory (private working set)";
+            horizontal-stretch: 1;
+
+            for bar in root.by-memory: BarRow {
+                bar: bar;
+                accent: Theme.memory;
+            }
+
+            Rectangle { }
+        }
+    }
+
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+}
+
 export component AgentsPage inherits VerticalLayout {
     in-out property <int> range;
     in property <[string]> projects;

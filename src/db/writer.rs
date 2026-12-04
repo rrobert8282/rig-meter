@@ -1,8 +1,8 @@
 //! The writer thread owns the only write connection. It averages incoming 1-second samples into 5-second rows,
 //! inserts each finished bucket in one transaction, and runs maintenance once a minute.
 
-use super::models::{SpeedTest, UsageRecord};
-use super::{maintenance, network, samples, usage};
+use super::models::{ProcessRow, SpeedTest, UsageRecord};
+use super::{maintenance, network, processes, samples, usage};
 use crate::sample::{Sample, unix_now};
 use diesel::SqliteConnection;
 use std::collections::HashMap;
@@ -22,6 +22,8 @@ pub enum Message {
         offsets: Vec<(String, i64)>,
     },
     SpeedTest(SpeedTest),
+    /// One snapshot of the top processes.
+    Processes(Vec<ProcessRow>),
     /// Save what's pending and exit, even if other threads still hold a sender.
     Stop,
 }
@@ -95,6 +97,12 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
             Ok(Message::SpeedTest(test)) => {
                 if let Err(err) = network::insert_speed_test(&mut conn, &test) {
                     eprintln!("writing a speed test failed: {err}");
+                }
+                false
+            }
+            Ok(Message::Processes(rows)) => {
+                if let Err(err) = processes::insert(&mut conn, &rows) {
+                    eprintln!("writing processes failed: {err}");
                 }
                 false
             }

@@ -79,7 +79,16 @@ fn test_disk_io_smoke() {
 fn test_processes_smoke() {
     let mut processes = Processes::new().unwrap();
     let mut out = Vec::new();
-    processes.poll(5, &mut out);
+    // CPU time is a rate: the second read has one.
+    processes.poll(0, &mut Vec::new());
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let rows = processes.poll(5, &mut out);
+    assert!(rows.iter().any(|row| row.name == "System"));
+    assert!(rows.iter().all(|row| row.count > 0 && row.cpu_pct >= 0.0));
+    assert!(
+        rows.iter()
+            .all(|row| row.name != "_Total" && row.name != "Idle")
+    );
 
     assert!(value(&out, "system.processes").is_some());
     assert!(value(&out, "system.processes").unwrap() > 0.0);

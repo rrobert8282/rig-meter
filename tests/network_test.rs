@@ -234,3 +234,12 @@ fn test_speed_test_live() {
     assert!(test.up_mbps.unwrap() > 0.0);
     assert!(test.idle_ms.is_some());
 }
+
+#[test]
+fn test_network_page_loads_on_first_refresh() {
+    // 0 minutes: the speed test thread only waits for "Run now", which never comes.
+    let control = rig_meter::collectors::speedtest::spawn(0, None, std::sync::mpsc::channel().0);
+    let mut page =
+        rig_meter::network_page::NetworkPage::new(Some(db::open(":memory:").unwrap()), control);
+    assert_eq!(page.today().map(|traffic| traffic.total()), Some(0.0));
+}

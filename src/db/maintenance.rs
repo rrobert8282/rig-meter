@@ -10,6 +10,7 @@ const DAY: i64 = 24 * HOUR;
 
 pub const KEEP_RAW: i64 = 2 * DAY;
 pub const KEEP_MINUTES: i64 = 90 * DAY;
+pub const KEEP_PROCESSES: i64 = 7 * DAY;
 
 /// Rolls finished minutes and hours up, then deletes expired rows. Calling it again changes nothing.
 pub fn run(conn: &mut SqliteConnection, now: i64) -> QueryResult<()> {
@@ -56,6 +57,9 @@ fn prune(conn: &mut SqliteConnection, now: i64) -> QueryResult<()> {
         .execute(conn)?;
     diesel::sql_query("DELETE FROM samples_1m WHERE ts < ?")
         .bind::<BigInt, _>(now - KEEP_MINUTES)
+        .execute(conn)?;
+    diesel::sql_query("DELETE FROM process_snaps WHERE ts < ?")
+        .bind::<BigInt, _>(now - KEEP_PROCESSES)
         .execute(conn)?;
     Ok(())
 }

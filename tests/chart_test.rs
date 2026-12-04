@@ -130,3 +130,27 @@ fn test_chart_spaced_line_path() {
     assert!(path.starts_with("M4 50.0"));
     assert_eq!(spaced_line_path(&[], 5, 600, 100.0), "");
 }
+
+#[test]
+fn test_chart_resample() {
+    use rig_meter::chart::resample;
+
+    // Four slots of 10 seconds: two points average, an empty slot is 0, points outside are ignored.
+    let points = [
+        (0, 2.0),
+        (5, 4.0),
+        (25, 9.0),
+        (39, 1.0),
+        (40, 100.0),
+        (-1, 100.0),
+    ];
+    assert_eq!(resample(&points, 0, 40, 4), [3.0, 0.0, 9.0, 1.0]);
+    assert_eq!(resample(&[], 0, 40, 2), [0.0, 0.0]);
+}
+
+#[test]
+fn test_chart_marker_path() {
+    use rig_meter::chart::marker_path;
+
+    assert_eq!(marker_path(10), "M10 0 L13 0 L13 100 L10 100 Z");
+}

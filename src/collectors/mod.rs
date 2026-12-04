@@ -12,6 +12,7 @@ pub mod speedtest;
 pub mod system;
 
 use crate::config::Config;
+use crate::db::models::ProcessRow;
 use crate::db::writer::Message;
 use crate::sample::{Sample, unix_now};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,6 +23,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Walking every process is the most expensive read, so it happens less often.
 const PROCESSES_EVERY: i64 = 5;
+/// The top processes are stored once a minute (the Processes page's history).
+const SNAPSHOT_EVERY: i64 = 60;
 
 /// What the hardware sources found, beyond numbers: names, sensor labels, and whether LHM answers.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,20 +47,23 @@ pub enum LhmState {
 }
 
 pub type SharedHardware = Arc<Mutex<Hardware>>;
+/// The busiest and largest processes as of the last read.
+pub type SharedProcesses = Arc<Mutex<Vec<ProcessRow>>>;
 
-/// `wsl_running` is kept up to date for the agents thread, `hardware` for the UI.
+/// `wsl_running` is kept up to date for the agents thread, `hardware` and `top` for the UI.
 pub fn spawn(
     ui: Sender<Vec<Sample>>,
     db: Sender<Message>,
     wsl_running: Arc<AtomicBool>,
     hardware: SharedHardware,
+    top: SharedProcesses,
     config: &Config,
 ) -> JoinHandle<()> {
     let lhm_url = config.sensors.lhm_url.clone();
     let baseline_watts = config.power.baseline_watts;
     thread::Builder::new()
         .name("collector".into())
-        .spawn(move || run(ui, db, wsl_running, hardware, &lhm_url, baseline_watts))
+        .spawn(move || run(ui, db, wsl_running, hardware, top, &lhm_url, baseline_watts))
         .expect("failed to start the collector thread")
 }
 
@@ -67,6 +73,7 @@ fn run(
     db: Sender<Message>,
     wsl_running: Arc<AtomicBool>,
     hardware: SharedHardware,
+    top: SharedProcesses,
     lhm_url: &str,
     baseline_watts: f64,
 ) {
@@ -92,7 +99,13 @@ fn run(
             disk_io.poll(ts, &mut batch);
         }
         if let Some(processes) = processes.as_mut().filter(|_| ts % PROCESSES_EVERY == 0) {
-            processes.poll(ts, &mut batch);
+            let rows = processes::top(processes.poll(ts, &mut batch), processes::TOP);
+            if ts % SNAPSHOT_EVERY == 0 {
+                let _ = db.send(Message::Processes(rows.clone()));
+            }
+            if let Ok(mut shared) = top.lock() {
+                *shared = rows;
+            }
             let wsl = batch.iter().find(|sample| sample.key == "memory.wsl");
             wsl_running.store(
                 wsl.is_some_and(|sample| sample.value > 0.0),

@@ -144,8 +144,8 @@ impl NetworkPage {
             tests: Vec::new(),
             traffic: Vec::new(),
             error: None,
-            tests_loaded_at: i64::MIN,
-            traffic_loaded_at: i64::MIN,
+            tests_loaded_at: 0,
+            traffic_loaded_at: 0,
         }
     }
 

@@ -6,8 +6,9 @@ use rig_meter::config::{self, Config};
 use rig_meter::db::{self, network, writer};
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
+use rig_meter::processes_page::ProcessesPage;
 use rig_meter::ui::AppWindow;
-use rig_meter::ui_bridge;
+use rig_meter::ui_bridge::{self, Pages};
 use slint::winit_030::winit::platform::windows::{Color, WindowAttributesExtWindows};
 use slint::winit_030::winit::window::Theme;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -42,6 +43,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let (db_sender, db_receiver) = mpsc::channel();
     let agents_status = agents::Status::default();
     let hardware = collectors::SharedHardware::default();
+    let top_processes = collectors::SharedProcesses::default();
 
     // The writer's connection first says where the logs were left off and when the last speed test ran; each page
     // that reads history has its own.
@@ -58,14 +60,17 @@ fn main() -> Result<(), slint::PlatformError> {
             None
         }
     };
-    let agents_page = AgentsPage::new(open_database().ok(), agents_status.skipped.clone());
-    let power_page = PowerPage::new(open_database().ok());
     let speedtest = speedtest::spawn(
         config.network.speedtest_minutes,
         last_speed_test,
         db_sender.clone(),
     );
-    let network_page = NetworkPage::new(open_database().ok(), speedtest);
+    let pages = Pages {
+        agents: AgentsPage::new(open_database().ok(), agents_status.skipped.clone()),
+        power: PowerPage::new(open_database().ok()),
+        network: NetworkPage::new(open_database().ok(), speedtest),
+        processes: ProcessesPage::new(open_database().ok()),
+    };
 
     agents::spawn(
         config.agents.clone(),
@@ -88,17 +93,10 @@ fn main() -> Result<(), slint::PlatformError> {
         db_sender.clone(),
         agents_status.wsl_running.clone(),
         hardware.clone(),
+        top_processes.clone(),
         &config,
     );
-    let dashboard = ui_bridge::start(
-        &window,
-        ui_receiver,
-        config,
-        agents_page,
-        power_page,
-        network_page,
-        hardware,
-    );
+    let dashboard = ui_bridge::start(&window, ui_receiver, config, pages, hardware, top_processes);
 
     window.set_status(problems.join("\n").into());
     window.run()?;

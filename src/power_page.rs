@@ -71,7 +71,7 @@ impl PowerPage {
             conn,
             energy: None,
             error: None,
-            loaded_at: i64::MIN,
+            loaded_at: 0,
         }
     }
 
