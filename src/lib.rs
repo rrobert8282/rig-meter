@@ -5,8 +5,10 @@ pub mod config;
 pub mod db;
 pub mod format;
 pub mod live;
+pub mod power_page;
 pub mod sample;
 pub mod status;
+pub mod thermals;
 pub mod ui_bridge;
 pub mod usage;
 

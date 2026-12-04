@@ -2,12 +2,14 @@
 //! With `agents_page`, the only code that knows Slint's generated types.
 
 use crate::agents_page::AgentsPage;
+use crate::collectors::{Hardware, LhmState, SharedHardware};
 use crate::config::Config;
 use crate::live::{Live, WINDOW};
+use crate::power_page::PowerPage;
 use crate::sample::Sample;
 use crate::status::level;
-use crate::ui::{AppWindow, Bar, Fact, Tile};
-use crate::{chart, format};
+use crate::ui::{AppWindow, Bar, Fact, ThermalRow, Tile};
+use crate::{chart, format, thermals};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,6 +19,8 @@ use std::time::Duration;
 const OVERVIEW: i32 = 0;
 const CPU: i32 = 1;
 const MEMORY_STORAGE: i32 = 2;
+const POWER: i32 = 4;
+const THERMALS: i32 = 5;
 const AGENTS: i32 = 7;
 /// The Agents page reads the database, which only changes every few seconds.
 const AGENTS_EVERY_TICKS: u32 = 5;
@@ -29,6 +33,8 @@ struct State {
     samples: Receiver<Vec<Sample>>,
     config: Config,
     agents: AgentsPage,
+    power: PowerPage,
+    hardware: SharedHardware,
     ticks: u32,
 }
 
@@ -38,12 +44,16 @@ pub fn start(
     samples: Receiver<Vec<Sample>>,
     config: Config,
     agents: AgentsPage,
+    power: PowerPage,
+    hardware: SharedHardware,
 ) -> Timer {
     let state = Rc::new(RefCell::new(State {
         live: Live::default(),
         samples,
         config,
         agents,
+        power,
+        hardware,
         ticks: 0,
     }));
 
@@ -104,34 +114,106 @@ pub fn start(
 /// Only the visible page is built: hidden charts would cost CPU for nothing.
 fn show(window: &AppWindow, state: &mut State) {
     let live = &state.live;
+    let hardware = state
+        .hardware
+        .lock()
+        .map(|hardware| hardware.clone())
+        .unwrap_or_default();
+    let config = &state.config;
     match window.get_current_page() {
         OVERVIEW => {
-            window.set_cpu_tile(cpu_tile(live));
+            state.power.refresh();
+            window.set_cpu_tile(cpu_tile(live, config));
+            window.set_gpu_tile(gpu_tile(live, &hardware, config));
             window.set_memory_tile(memory_tile(live));
-            window.set_storage_tile(storage_tile(live, &state.config));
+            window.set_storage_tile(storage_tile(live, config));
             window.set_network_tile(network_tile(live));
+            window.set_power_tile(power_tile(live, state.power.today_kwh(), config));
         }
-        CPU => show_cpu(window, live),
-        MEMORY_STORAGE => show_memory_storage(window, live, &state.config),
+        CPU => show_cpu_gpu(window, live, &hardware, config),
+        MEMORY_STORAGE => show_memory_storage(window, live, config),
+        POWER => state.power.show(window, live, config, &lhm_note(&hardware)),
+        THERMALS => show_thermals(window, live, &hardware, config),
         AGENTS => state.agents.refresh(window),
         _ => {}
     }
 }
 
-fn cpu_tile(live: &Live) -> Tile {
+/// Empty while LHM answers, or before the first try.
+fn lhm_note(hardware: &Hardware) -> String {
+    match &hardware.lhm {
+        LhmState::NotRunning(err) => format!(
+            "LibreHardwareMonitor not running ({err}): CPU temperature, power and clock, fans and the power \
+             estimate need it. Run it as administrator with Options → Remote Web Server on; see the README."
+        ),
+        _ => String::new(),
+    }
+}
+
+fn cpu_tile(live: &Live, config: &Config) -> Tile {
     let load = live.latest("cpu.total.load");
+    let temp = live.latest("cpu.package.temp");
     let uptime = live
         .latest("system.uptime")
         .map(|seconds| format!(" · up {}", format::duration(seconds as u64)))
+        .unwrap_or_default();
+    let temp_text = temp
+        .map(|c| format!(" · {}", format::celsius(c)))
         .unwrap_or_default();
     let (line, area) = sparkline(&live.values("cpu.total.load"), 100.0);
     Tile {
         title: "CPU".into(),
         value: or_dash(load.map(format::percent)),
-        detail: format!("{} threads{uptime}", core_count(live)).into(),
+        detail: format!("{} threads{temp_text}{uptime}", core_count(live)).into(),
         line,
         area,
-        level: level_of(load, 85.0, 95.0),
+        level: level_of(load, 85.0, 95.0).max(temp_level(temp, config)),
+    }
+}
+
+fn gpu_tile(live: &Live, hardware: &Hardware, config: &Config) -> Tile {
+    let load = live.latest("gpu.load");
+    let temp = live.latest("gpu.temp");
+    let detail = [
+        temp.map(format::celsius),
+        live.latest("gpu.power").map(format::watts),
+        hardware.gpu_name.clone(),
+    ];
+    let (line, area) = sparkline(&live.values("gpu.load"), 100.0);
+    Tile {
+        title: "GPU".into(),
+        value: or_dash(load.map(format::percent)),
+        detail: detail
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .into(),
+        line,
+        area,
+        level: temp_level(temp, config),
+    }
+}
+
+fn power_tile(live: &Live, today_kwh: Option<f64>, config: &Config) -> Tile {
+    let watts = live.values("power.system");
+    let today = today_kwh.map(|kwh| {
+        let cost = crate::collectors::power::cost(kwh, config.power.price_per_kwh)
+            .map(|cost| format!(" · {}", format::money(cost, &config.power.currency)))
+            .unwrap_or_default();
+        format!("today {}{cost}", format::kwh(kwh))
+    });
+    let (line, area) = sparkline(
+        &watts,
+        chart::scale(&watts, config.power.baseline_watts + 50.0),
+    );
+    Tile {
+        title: "Power (estimated)".into(),
+        value: or_dash(live.latest("power.system").map(format::watts)),
+        detail: today.unwrap_or_default().into(),
+        line,
+        area,
+        level: 0,
     }
 }
 
@@ -206,7 +288,7 @@ fn network_tile(live: &Live) -> Tile {
     }
 }
 
-fn show_cpu(window: &AppWindow, live: &Live) {
+fn show_cpu_gpu(window: &AppWindow, live: &Live, hardware: &Hardware, config: &Config) {
     let cores = (0..core_count(live))
         .map(|i| {
             let load = live.latest(&format!("cpu.core{i}.load")).unwrap_or(0.0);
@@ -223,23 +305,137 @@ fn show_cpu(window: &AppWindow, live: &Live) {
     let (line, area) = sparkline(&live.values("cpu.total.load"), 100.0);
     window.set_cpu_line(line);
     window.set_cpu_area(area);
+    let (line, area) = sparkline(&live.values("gpu.load"), 100.0);
+    window.set_gpu_line(line);
+    window.set_gpu_area(area);
+    window.set_cpu_temp_line(
+        chart::line_path(&live.values("cpu.package.temp"), WINDOW, 100.0).into(),
+    );
+    window.set_gpu_temp_line(chart::line_path(&live.values("gpu.temp"), WINDOW, 100.0).into());
+    // Flags are 0 or 1: an area scaled to 1 fills the chart's height wherever the CPU throttled.
+    let throttling = live.values("cpu.throttling");
+    let marks = if throttling.iter().any(|&flag| flag > 0.0) {
+        chart::area_path(&throttling, WINDOW, 1.0)
+    } else {
+        String::new()
+    };
+    window.set_throttle_marks(marks.into());
 
-    let facts = vec![
+    let throttling = live.latest("cpu.throttling").map(|flag| {
+        if flag > 0.0 {
+            "Yes".to_owned()
+        } else {
+            "No".to_owned()
+        }
+    });
+    let cpu_facts = vec![
+        fact("Model", hardware.cpu_name.clone()),
         fact("Load", live.latest("cpu.total.load").map(format::percent)),
-        fact("Threads", Some(core_count(live).to_string())),
         fact(
-            "Processes",
-            live.latest("system.processes").map(|n| format!("{n:.0}")),
+            "Clock (fastest core)",
+            live.latest("cpu.clock").map(format::clock),
         ),
+        fact(
+            "Temperature",
+            live.latest("cpu.package.temp").map(format::celsius),
+        ),
+        fact(
+            "Package power",
+            live.latest("cpu.package.power").map(format::watts),
+        ),
+        fact("Throttling", throttling),
+        fact("Threads", Some(core_count(live).to_string())),
         fact(
             "Uptime",
             live.latest("system.uptime")
                 .map(|s| format::duration(s as u64)),
         ),
     ];
-    set_list(window.get_cpu_facts(), facts, |model| {
+    set_list(window.get_cpu_facts(), cpu_facts, |model| {
         window.set_cpu_facts(model)
     });
+
+    let mb = |key: &str| live.latest(key).map(|mb| format::bytes(mb * MB));
+    let vram = mb("gpu.vram.used").map(|used| match mb("gpu.vram.total") {
+        Some(total) => format!("{used} of {total}"),
+        None => used,
+    });
+    let gpu_name = hardware
+        .gpu_name
+        .clone()
+        .map(|name| match hardware.gpu_source {
+            Some(source) => format!("{name} ({source})"),
+            None => name,
+        });
+    let gpu_facts = vec![
+        fact("Model", gpu_name),
+        fact("Load", live.latest("gpu.load").map(format::percent)),
+        fact("Memory", vram),
+        fact("Clock", live.latest("gpu.clock").map(format::clock)),
+        fact("Temperature", live.latest("gpu.temp").map(format::celsius)),
+        fact("Power", live.latest("gpu.power").map(format::watts)),
+        fact("Fan", live.latest("gpu.fan").map(format::percent)),
+    ];
+    set_list(window.get_gpu_facts(), gpu_facts, |model| {
+        window.set_gpu_facts(model)
+    });
+
+    let mut notes = vec![lhm_note(hardware)];
+    let temp_alert = live
+        .latest("cpu.package.temp")
+        .into_iter()
+        .chain(live.latest("gpu.temp"))
+        .any(|c| c >= config.alerts.temp_c);
+    if temp_alert {
+        notes.push(format!(
+            "CPU or GPU at or above {}.",
+            format::celsius(config.alerts.temp_c)
+        ));
+    }
+    notes.retain(|note| !note.is_empty());
+    window.set_cpu_note(notes.join(" ").into());
+}
+
+fn show_thermals(window: &AppWindow, live: &Live, hardware: &Hardware, config: &Config) {
+    let (left, right) = thermals::columns(thermals::rows(&hardware.sensors, live));
+    let to_ui = |rows: Vec<thermals::Row>| -> Vec<ThermalRow> {
+        rows.into_iter()
+            .map(|row| {
+                let text = |value: Option<f64>| -> SharedString {
+                    let format = if row.fan {
+                        format::rpm
+                    } else {
+                        format::celsius
+                    };
+                    value.map(format).unwrap_or_default().into()
+                };
+                ThermalRow {
+                    header: row.header,
+                    label: row.label.as_str().into(),
+                    value: text(row.now),
+                    min: text(row.min),
+                    max: text(row.max),
+                    level: if row.fan {
+                        0
+                    } else {
+                        temp_level(row.now, config)
+                    },
+                }
+            })
+            .collect()
+    };
+    set_list(window.get_thermals_left(), to_ui(left), |model| {
+        window.set_thermals_left(model)
+    });
+    set_list(window.get_thermals_right(), to_ui(right), |model| {
+        window.set_thermals_right(model)
+    });
+    let note = match (&hardware.lhm, hardware.sensors.is_empty()) {
+        (LhmState::NotRunning(_), _) => lhm_note(hardware),
+        (_, true) => "Waiting for LibreHardwareMonitor…".into(),
+        _ => String::new(),
+    };
+    window.set_thermals_note(note.into());
 }
 
 fn show_memory_storage(window: &AppWindow, live: &Live, config: &Config) {
@@ -350,6 +546,12 @@ fn busiest_interface(live: &Live) -> Option<String> {
 fn drive_level(used_pct: f64, config: &Config) -> i32 {
     let critical = 100.0 - config.alerts.disk_free_pct;
     level(used_pct, critical - 10.0, critical) as i32
+}
+
+/// Critical at the configured alert temperature, a warning 10 °C before it.
+fn temp_level(celsius: Option<f64>, config: &Config) -> i32 {
+    let critical = config.alerts.temp_c;
+    level_of(celsius, critical - 10.0, critical)
 }
 
 fn level_of(value: Option<f64>, warning: f64, critical: f64) -> i32 {

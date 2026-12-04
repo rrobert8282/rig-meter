@@ -39,6 +39,43 @@ pub fn megabytes_per_s(value: f64) -> String {
     format!("{value:.1} MB/s")
 }
 
+pub fn celsius(value: f64) -> String {
+    format!("{value:.0} °C")
+}
+
+pub fn watts(value: f64) -> String {
+    format!("{value:.0} W")
+}
+
+/// 855 → "855 MHz", 4406 → "4.41 GHz".
+pub fn clock(mhz: f64) -> String {
+    if mhz >= 1000.0 {
+        format!("{:.2} GHz", mhz / 1000.0)
+    } else {
+        format!("{mhz:.0} MHz")
+    }
+}
+
+pub fn rpm(value: f64) -> String {
+    format!("{value:.0} RPM")
+}
+
+/// Small amounts get more decimals: 0.042 → "0.042 kWh", 1.5 → "1.50 kWh", 31.2 → "31.2 kWh".
+pub fn kwh(value: f64) -> String {
+    if value < 1.0 {
+        format!("{value:.3} kWh")
+    } else if value < 10.0 {
+        format!("{value:.2} kWh")
+    } else {
+        format!("{value:.1} kWh")
+    }
+}
+
+/// The currency is only a label: 1.5 and "EUR" → "1.50 EUR".
+pub fn money(value: f64, currency: &str) -> String {
+    format!("{value:.2} {currency}")
+}
+
 /// 59 → "0m", 3_660 → "1h 1m", 90_000 → "1d 1h".
 pub fn duration(seconds: u64) -> String {
     let (days, hours, minutes) = (

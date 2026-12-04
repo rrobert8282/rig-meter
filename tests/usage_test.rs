@@ -159,6 +159,7 @@ fn test_day_bars_without_cache_reads() {
         DayRow {
             day: 10,
             qwen: false,
+            opencode: false,
             input: 100,
             cache_read: 1000,
             output: 50,
@@ -166,6 +167,7 @@ fn test_day_bars_without_cache_reads() {
         DayRow {
             day: 10,
             qwen: true,
+            opencode: false,
             input: 9,
             cache_read: 0,
             output: 50,
@@ -173,6 +175,7 @@ fn test_day_bars_without_cache_reads() {
         DayRow {
             day: 12,
             qwen: false,
+            opencode: false,
             input: 20,
             cache_read: 0,
             output: 30,
@@ -180,6 +183,7 @@ fn test_day_bars_without_cache_reads() {
         DayRow {
             day: 9,
             qwen: false,
+            opencode: false,
             input: 999,
             cache_read: 0,
             output: 999,
@@ -210,6 +214,7 @@ fn test_day_bars_with_cache_reads() {
         DayRow {
             day: 10,
             qwen: false,
+            opencode: false,
             input: 100,
             cache_read: 1000,
             output: 50,
@@ -217,6 +222,7 @@ fn test_day_bars_with_cache_reads() {
         DayRow {
             day: 10,
             qwen: true,
+            opencode: false,
             input: 9,
             cache_read: 0,
             output: 50,
@@ -224,6 +230,7 @@ fn test_day_bars_with_cache_reads() {
         DayRow {
             day: 12,
             qwen: false,
+            opencode: false,
             input: 20,
             cache_read: 0,
             output: 30,
@@ -231,6 +238,7 @@ fn test_day_bars_with_cache_reads() {
         DayRow {
             day: 9,
             qwen: false,
+            opencode: false,
             input: 999,
             cache_read: 0,
             output: 999,

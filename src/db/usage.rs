@@ -2,7 +2,7 @@
 
 use super::models::UsageRecord;
 use super::schema::{source_offsets, usage_records};
-use crate::usage::{DayRow, QWEN, SessionRow, Sums, Totals};
+use crate::usage::{DayRow, OPENCODE, QWEN, SessionRow, Sums, Totals};
 use diesel::dsl::sql;
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Nullable, Text};
@@ -89,10 +89,10 @@ pub fn totals(
 
     let mut totals = Totals::default();
     for row in rows {
-        let side = if row.agent == QWEN {
-            &mut totals.qwen
-        } else {
-            &mut totals.claude
+        let side = match row.agent.as_str() {
+            QWEN => &mut totals.qwen,
+            OPENCODE => &mut totals.opencode,
+            _ => &mut totals.claude,
         };
         side.add(&row.sums);
     }
@@ -107,9 +107,9 @@ pub fn per_day(
     utc_offset: i64,
 ) -> QueryResult<Vec<DayRow>> {
     diesel::sql_query(format!(
-        "SELECT (ts + ?3) / 86400 AS day, agent = '{QWEN}' AS qwen, SUM(input + cache_write) AS input,
-                SUM(cache_read) AS cache_read, SUM(output) AS output
-         FROM usage_records WHERE {FILTER} GROUP BY day, qwen"
+        "SELECT (ts + ?3) / 86400 AS day, agent = '{QWEN}' AS qwen, agent = '{OPENCODE}' AS opencode,
+                SUM(input + cache_write) AS input, SUM(cache_read) AS cache_read, SUM(output) AS output
+         FROM usage_records WHERE {FILTER} GROUP BY day, qwen, opencode"
     ))
     .bind::<BigInt, _>(since)
     .bind::<Nullable<Text>, _>(project)
@@ -117,7 +117,7 @@ pub fn per_day(
     .load(conn)
 }
 
-/// Claude sessions, and Qwen calls grouped by project, tool and local day; newest first, at most `limit`.
+/// Claude and opencode sessions, and Qwen calls grouped by project, tool and local day; newest first, at most `limit`.
 pub fn sessions(
     conn: &mut SqliteConnection,
     since: i64,
@@ -131,7 +131,7 @@ pub fn sessions(
                 SUM(COALESCE(ok, 0)) AS ok
          FROM usage_records WHERE {FILTER} AND agent != '{QWEN}' GROUP BY session, agent
          UNION ALL
-         SELECT MAX(ts), project, agent, MAX(tool), COUNT(*), SUM(input + cache_write), SUM(cache_read), SUM(output),
+         SELECT MAX(ts), project, agent, COALESCE(MAX(tool), ''), COUNT(*), SUM(input + cache_write), SUM(cache_read), SUM(output),
                 SUM(COALESCE(ok, 0))
          FROM usage_records WHERE {FILTER} AND agent = '{QWEN}' GROUP BY project, tool, (ts + ?3) / 86400
          ORDER BY last DESC LIMIT ?4"

@@ -1,12 +1,14 @@
 import { Theme } from "theme.slint";
-import { ComboBox } from "std-widgets.slint";
-import { Bar, Card, ColumnBar, BarRow, DayBar, Fact, FactList, Legend, LineChart, Pill, StackedBars, StatCard, Tile, TileView, UsageRow, UsageTable } from "widgets.slint";
+import { ComboBox, ScrollView } from "std-widgets.slint";
+import { Bar, Card, ColumnBar, BarRow, DayBar, Fact, FactList, Legend, LineChart, Pill, StackedBars, StatCard, ThermalList, ThermalRow, Tile, TileView, UsageRow, UsageTable } from "widgets.slint";
 
 export component OverviewPage inherits VerticalLayout {
     in property <Tile> cpu;
+    in property <Tile> gpu;
     in property <Tile> memory;
     in property <Tile> storage;
     in property <Tile> network;
+    in property <Tile> power;
 
     spacing: Theme.spacing;
 
@@ -15,6 +17,11 @@ export component OverviewPage inherits VerticalLayout {
         TileView {
             tile: root.cpu;
             accent: Theme.cpu;
+        }
+
+        TileView {
+            tile: root.gpu;
+            accent: Theme.gpu;
         }
 
         TileView {
@@ -34,48 +41,238 @@ export component OverviewPage inherits VerticalLayout {
             tile: root.network;
             accent: Theme.network;
         }
+
+        TileView {
+            tile: root.power;
+            accent: Theme.power;
+        }
     }
 }
 
-export component CpuPage inherits VerticalLayout {
+export component CpuGpuPage inherits VerticalLayout {
     in property <[Bar]> cores;
-    in property <string> line;
-    in property <string> area;
-    in property <[Fact]> facts;
+    in property <string> cpu-line;
+    in property <string> cpu-area;
+    in property <string> gpu-line;
+    in property <string> gpu-area;
+    in property <string> cpu-temp-line;
+    in property <string> gpu-temp-line;
+    in property <string> throttle-marks;
+    in property <[Fact]> cpu-facts;
+    in property <[Fact]> gpu-facts;
+    in property <string> note;
 
     spacing: Theme.spacing;
 
-    Card {
-        title: "Load, last 10 minutes";
+    HorizontalLayout {
+        spacing: Theme.spacing;
         vertical-stretch: 1;
-        LineChart {
-            vertical-stretch: 1;
-            line: root.line;
-            area: root.area;
-            accent: Theme.cpu;
+
+        Card {
+            title: "CPU load, last 10 minutes";
+            LineChart {
+                vertical-stretch: 1;
+                line: root.cpu-line;
+                area: root.cpu-area;
+                accent: Theme.cpu;
+            }
+        }
+
+        Card {
+            title: "GPU load, last 10 minutes";
+            LineChart {
+                vertical-stretch: 1;
+                line: root.gpu-line;
+                area: root.gpu-area;
+                accent: Theme.gpu;
+            }
         }
     }
 
     HorizontalLayout {
         spacing: Theme.spacing;
+        vertical-stretch: 1;
+
+        Card {
+            title: "Temperature, last 10 minutes (0–100 °C)";
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                Legend {
+                    label: "CPU";
+                    color: Theme.cpu;
+                }
+
+                Legend {
+                    label: "GPU";
+                    color: Theme.gpu;
+                }
+
+                Legend {
+                    label: "Throttling";
+                    color: Theme.critical;
+                }
+            }
+
+            LineChart {
+                vertical-stretch: 1;
+                line: root.cpu-temp-line;
+                accent: Theme.cpu;
+                line2: root.gpu-temp-line;
+                accent2: Theme.gpu;
+                marks: root.throttle-marks;
+            }
+        }
 
         Card {
             title: "Threads";
-            horizontal-stretch: 3;
+            horizontal-stretch: 1;
             HorizontalLayout {
-                spacing: 6px;
+                spacing: 4px;
                 for core in root.cores: ColumnBar {
                     bar: core;
                     accent: Theme.cpu;
                 }
             }
         }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        vertical-stretch: 0;
 
         Card {
-            title: "Now";
-            horizontal-stretch: 1;
+            title: "CPU";
             FactList {
-                facts: root.facts;
+                facts: root.cpu-facts;
+            }
+        }
+
+        Card {
+            title: "GPU";
+            FactList {
+                facts: root.gpu-facts;
+            }
+        }
+    }
+
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+}
+
+export component PowerPage inherits VerticalLayout {
+    in property <[Tile]> tiles;
+    in property <string> area;
+    in property <string> line;
+    in property <string> cpu-line;
+    in property <string> gpu-line;
+    in property <[Bar]> days;
+    in property <string> note;
+
+    spacing: Theme.spacing;
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+
+        for tile in root.tiles: StatCard {
+            tile: tile;
+            accent: Theme.power;
+        }
+    }
+
+    Card {
+        title: "Estimated power, last 10 minutes";
+        vertical-stretch: 1;
+
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            Legend {
+                label: "System";
+                color: Theme.power;
+            }
+
+            Legend {
+                label: "CPU";
+                color: Theme.cpu;
+            }
+
+            Legend {
+                label: "GPU";
+                color: Theme.gpu;
+            }
+        }
+
+        LineChart {
+            vertical-stretch: 1;
+            area: root.area;
+            line: root.line;
+            accent: Theme.power;
+            line2: root.cpu-line;
+            accent2: Theme.cpu;
+            line3: root.gpu-line;
+            accent3: Theme.gpu;
+        }
+    }
+
+    Card {
+        title: "Energy per day, last 30 days";
+        vertical-stretch: 1;
+        HorizontalLayout {
+            spacing: 3px;
+            for day in root.days: ColumnBar {
+                bar: day;
+                accent: Theme.power;
+            }
+        }
+    }
+
+    Text {
+        text: root.note;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+}
+
+export component ThermalsPage inherits VerticalLayout {
+    in property <[ThermalRow]> left;
+    in property <[ThermalRow]> right;
+    in property <string> note;
+
+    spacing: Theme.spacing;
+
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            alignment: stretch;
+
+            Card {
+                horizontal-stretch: 1;
+                title: "Now · min · max, last 10 minutes";
+                ThermalList {
+                    rows: root.left;
+                }
+            }
+
+            Card {
+                horizontal-stretch: 1;
+                title: root.right.length > 0 ? "Now · min · max, last 10 minutes" : "";
+                ThermalList {
+                    rows: root.right;
+                }
             }
         }
     }
@@ -179,7 +376,7 @@ export component AgentsPage inherits VerticalLayout {
     callback sort(int);
 
     property <[string]> ranges: ["Today", "7 days", "30 days", "All"];
-    property <[color]> accents: [Theme.claude, Theme.claude, Theme.qwen, Theme.ok];
+    property <[color]> accents: [Theme.claude, Theme.claude, Theme.qwen, Theme.ok, Theme.opencode];
 
     spacing: Theme.spacing;
 
@@ -241,6 +438,11 @@ export component AgentsPage inherits VerticalLayout {
             Legend {
                 label: "Qwen output";
                 color: Theme.qwen;
+            }
+
+            Legend {
+                label: "opencode output";
+                color: Theme.opencode;
             }
 
             Rectangle { }

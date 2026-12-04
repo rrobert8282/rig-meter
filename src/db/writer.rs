@@ -10,7 +10,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-const BUCKET_SECONDS: i64 = 5;
+/// Raw rows are averages over this many seconds.
+pub const BUCKET_SECONDS: i64 = 5;
 const MAINTENANCE_SECONDS: i64 = 60;
 
 pub enum Message {

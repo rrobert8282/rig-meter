@@ -1,9 +1,9 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Bar, DayBar, Fact, Tile, UsageRow } from "widgets.slint";
-import { AgentsPage, CpuPage, MemoryStoragePage, OverviewPage } from "pages.slint";
+import { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow } from "widgets.slint";
+import { AgentsPage, CpuGpuPage, MemoryStoragePage, OverviewPage, PowerPage, ThermalsPage } from "pages.slint";
 
-export { Bar, DayBar, Fact, Tile, UsageRow }
+export { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -46,14 +46,35 @@ export component AppWindow inherits Window {
     callback page-changed();
 
     in property <Tile> cpu-tile;
+    in property <Tile> gpu-tile;
     in property <Tile> memory-tile;
     in property <Tile> storage-tile;
     in property <Tile> network-tile;
+    in property <Tile> power-tile;
 
     in property <[Bar]> cores;
     in property <string> cpu-line;
     in property <string> cpu-area;
+    in property <string> gpu-line;
+    in property <string> gpu-area;
+    in property <string> cpu-temp-line;
+    in property <string> gpu-temp-line;
+    in property <string> throttle-marks;
     in property <[Fact]> cpu-facts;
+    in property <[Fact]> gpu-facts;
+    in property <string> cpu-note;
+
+    in property <[Tile]> power-tiles;
+    in property <string> power-area;
+    in property <string> power-line;
+    in property <string> power-cpu-line;
+    in property <string> power-gpu-line;
+    in property <[Bar]> power-days;
+    in property <string> power-note;
+
+    in property <[ThermalRow]> thermals-left;
+    in property <[ThermalRow]> thermals-right;
+    in property <string> thermals-note;
 
     in property <[Fact]> memory-facts;
     in property <string> memory-line;
@@ -146,17 +167,26 @@ export component AppWindow inherits Window {
             if root.current-page == 0: OverviewPage {
                 vertical-stretch: 1;
                 cpu: root.cpu-tile;
+                gpu: root.gpu-tile;
                 memory: root.memory-tile;
                 storage: root.storage-tile;
                 network: root.network-tile;
+                power: root.power-tile;
             }
 
-            if root.current-page == 1: CpuPage {
+            if root.current-page == 1: CpuGpuPage {
                 vertical-stretch: 1;
                 cores: root.cores;
-                line: root.cpu-line;
-                area: root.cpu-area;
-                facts: root.cpu-facts;
+                cpu-line: root.cpu-line;
+                cpu-area: root.cpu-area;
+                gpu-line: root.gpu-line;
+                gpu-area: root.gpu-area;
+                cpu-temp-line: root.cpu-temp-line;
+                gpu-temp-line: root.gpu-temp-line;
+                throttle-marks: root.throttle-marks;
+                cpu-facts: root.cpu-facts;
+                gpu-facts: root.gpu-facts;
+                note: root.cpu-note;
             }
 
             if root.current-page == 2: MemoryStoragePage {
@@ -169,6 +199,24 @@ export component AppWindow inherits Window {
                 read-area: root.disk-read-area;
                 write-line: root.disk-write-line;
                 disk-facts: root.disk-facts;
+            }
+
+            if root.current-page == 4: PowerPage {
+                vertical-stretch: 1;
+                tiles: root.power-tiles;
+                area: root.power-area;
+                line: root.power-line;
+                cpu-line: root.power-cpu-line;
+                gpu-line: root.power-gpu-line;
+                days: root.power-days;
+                note: root.power-note;
+            }
+
+            if root.current-page == 5: ThermalsPage {
+                vertical-stretch: 1;
+                left: root.thermals-left;
+                right: root.thermals-right;
+                note: root.thermals-note;
             }
 
             if root.current-page == 7: AgentsPage {
@@ -191,7 +239,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.current-page > 2 && root.current-page < 7: Text {
+            if root.current-page == 3 || root.current-page == 6: Text {
                 vertical-stretch: 1;
                 text: "Arrives in a later phase.";
                 color: Theme.text-muted;

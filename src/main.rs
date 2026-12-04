@@ -4,6 +4,7 @@ use rig_meter::agents_page::AgentsPage;
 use rig_meter::collectors::{self, agents};
 use rig_meter::config::{self, Config};
 use rig_meter::db::{self, writer};
+use rig_meter::power_page::PowerPage;
 use rig_meter::ui::AppWindow;
 use rig_meter::ui_bridge;
 use slint::winit_030::winit::platform::windows::{Color, WindowAttributesExtWindows};
@@ -39,6 +40,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let (ui_sender, ui_receiver) = mpsc::channel();
     let (db_sender, db_receiver) = mpsc::channel();
     let agents_status = agents::Status::default();
+    let hardware = collectors::SharedHardware::default();
 
     // Two connections: the writer's (which first says where the logs were left off) and the Agents page's.
     let mut offsets = HashMap::new();
@@ -53,6 +55,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
     let agents_page = AgentsPage::new(open_database().ok(), agents_status.skipped.clone());
+    let power_page = PowerPage::new(open_database().ok());
 
     agents::spawn(
         config.agents.clone(),
@@ -64,8 +67,17 @@ fn main() -> Result<(), slint::PlatformError> {
         ui_sender,
         db_sender.clone(),
         agents_status.wsl_running.clone(),
+        hardware.clone(),
+        &config,
     );
-    let dashboard = ui_bridge::start(&window, ui_receiver, config, agents_page);
+    let dashboard = ui_bridge::start(
+        &window,
+        ui_receiver,
+        config,
+        agents_page,
+        power_page,
+        hardware,
+    );
 
     window.set_status(problems.join("\n").into());
     window.run()?;

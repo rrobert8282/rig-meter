@@ -1,8 +1,9 @@
-//! The agents thread: every 5 seconds it reads what the Claude Code transcripts and the Qwen log gained since last
-//! time and sends the new records to the writer.
+//! The agents thread: every 5 seconds it reads what the Claude Code transcripts, the Qwen log and opencode's database
+//! gained since last time and sends the new records to the writer.
 
 pub mod claude;
 pub mod log_file;
+pub mod opencode;
 pub mod qwen;
 
 use crate::config;
@@ -63,6 +64,10 @@ fn run(
     status: Status,
     db: Sender<Message>,
 ) {
+    let mut opencode = opencode::Reader::new(
+        paths.opencode_db.clone(),
+        std::env::temp_dir().join("rig-meter"),
+    );
     loop {
         let mut batch = Batch::default();
         if reachable(&paths.claude_projects, &status) {
@@ -78,6 +83,15 @@ fn run(
                 &mut batch,
                 &status,
                 |line| qwen::parse_line(line, offset),
+            );
+        }
+        if reachable(&paths.opencode_db, &status) {
+            read_opencode(
+                &mut opencode,
+                &paths.opencode_db,
+                &mut offsets,
+                &mut batch,
+                &status,
             );
         }
 
@@ -121,6 +135,30 @@ fn read(
     if let Some(end) = read.ok().filter(|&end| end != start) {
         batch.offsets.push((key.clone(), end as i64));
         offsets.insert(key, end);
+    }
+}
+
+/// Its position is the newest `time_updated` read (ms), stored like a byte offset. A database that isn't there
+/// (opencode not installed) is simply skipped.
+fn read_opencode(
+    reader: &mut opencode::Reader,
+    path: &Path,
+    offsets: &mut HashMap<String, u64>,
+    batch: &mut Batch,
+    status: &Status,
+) {
+    let key = path.to_string_lossy().into_owned();
+    let start = offsets.get(&key).copied().unwrap_or(0) as i64;
+    let read = reader.read_new(start, |parsed| match parsed {
+        Parsed::Record(record) => batch.records.push(record),
+        Parsed::Ignored => {}
+        Parsed::Invalid => {
+            status.skipped.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    if let Some(end) = read.ok().filter(|&end| end != start) {
+        batch.offsets.push((key.clone(), end));
+        offsets.insert(key, end as u64);
     }
 }
 

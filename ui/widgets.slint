@@ -52,9 +52,24 @@ export component LineChart inherits Rectangle {
     in property <color> accent;
     in property <string> line2;
     in property <color> accent2;
+    in property <string> line3;
+    in property <color> accent3;
+    // Filled bands behind everything, e.g. where the CPU throttled.
+    in property <string> marks;
+    in property <color> marks-color: Theme.critical.transparentize(75%);
 
     min-height: 40px;
     clip: true;
+
+    Path {
+        width: 100%;
+        height: 100%;
+        commands: root.marks;
+        fill: root.marks-color;
+        viewbox-width: 599;
+        viewbox-height: 100;
+        fit: fill;
+    }
 
     Path {
         width: 100%;
@@ -71,6 +86,17 @@ export component LineChart inherits Rectangle {
         height: 100%;
         commands: root.line2;
         stroke: root.accent2;
+        stroke-width: 1.5px;
+        viewbox-width: 599;
+        viewbox-height: 100;
+        fit: fill;
+    }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        commands: root.line3;
+        stroke: root.accent3;
         stroke-width: 1.5px;
         viewbox-width: 599;
         viewbox-height: 100;
@@ -323,6 +349,7 @@ export struct DayBar {
     claude-output: float,
     cache-read: float,
     qwen-output: float,
+    opencode-output: float,
 }
 
 export component StackedBars inherits HorizontalLayout {
@@ -368,6 +395,14 @@ export component StackedBars inherits HorizontalLayout {
                 y: parent.height * (1 - day.claude-input - day.claude-output - day.cache-read - day.qwen-output);
                 height: parent.height * day.qwen-output;
                 background: Theme.qwen;
+            }
+
+            Rectangle {
+                x: 0;
+                width: parent.width;
+                y: parent.height * (1 - day.claude-input - day.claude-output - day.cache-read - day.qwen-output - day.opencode-output);
+                height: parent.height * day.opencode-output;
+                background: Theme.opencode;
             }
         }
 
@@ -456,6 +491,69 @@ export component UsageTable inherits VerticalLayout {
                     horizontal-alignment: i >= root.first-number-column ? right : left;
                 }
             }
+        }
+    }
+}
+
+// One line of the Thermals page: a group title, or a sensor with its current, lowest and highest value.
+export struct ThermalRow {
+    header: bool,
+    label: string,
+    value: string,
+    min: string,
+    max: string,
+    level: int,
+}
+
+export component ThermalList inherits VerticalLayout {
+    in property <[ThermalRow]> rows;
+
+    spacing: 4px;
+    alignment: start;
+
+    for row in root.rows: HorizontalLayout {
+        height: row.header ? 34px : 24px;
+        spacing: 12px;
+
+        Text {
+            horizontal-stretch: 3;
+            min-width: 0;
+            preferred-width: 0;
+            text: row.label;
+            color: row.header ? Theme.text : Theme.text-muted;
+            font-weight: row.header ? 600 : 400;
+            vertical-alignment: row.header ? bottom : center;
+            overflow: elide;
+        }
+
+        if !row.header: Text {
+            horizontal-stretch: 1;
+            min-width: 0;
+            preferred-width: 0;
+            text: row.value;
+            color: row.level > 0 ? Theme.level-color(row.level) : Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        if !row.header: Text {
+            horizontal-stretch: 1;
+            min-width: 0;
+            preferred-width: 0;
+            text: row.min;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        if !row.header: Text {
+            horizontal-stretch: 1;
+            min-width: 0;
+            preferred-width: 0;
+            text: row.max;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
         }
     }
 }

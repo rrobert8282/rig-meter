@@ -6,6 +6,7 @@ use diesel::sql_types::{BigInt, Bool, Text};
 pub const CLAUDE: &str = "claude";
 pub const SUBAGENT: &str = "subagent";
 pub const QWEN: &str = "qwen";
+pub const OPENCODE: &str = "opencode";
 pub const DAY: i64 = 86_400;
 /// The same estimate `stats.py` uses, so both report the same savings.
 const CHARS_PER_TOKEN: f64 = 3.5;
@@ -80,11 +81,12 @@ impl Sums {
     }
 }
 
-/// Claude main sessions and subagents together, Qwen separately.
+/// Claude main sessions and subagents together; Qwen and opencode separately.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct Totals {
     pub claude: Sums,
     pub qwen: Sums,
+    pub opencode: Sums,
 }
 
 impl Totals {
@@ -110,13 +112,15 @@ impl Totals {
     }
 }
 
-/// One day of one side (Claude or Qwen). `day` counts local days since 1970-01-01.
+/// One day of one side (Claude, Qwen or opencode). `day` counts local days since 1970-01-01.
 #[derive(Debug, Clone, Copy, PartialEq, QueryableByName)]
 pub struct DayRow {
     #[diesel(sql_type = BigInt)]
     pub day: i64,
     #[diesel(sql_type = Bool)]
     pub qwen: bool,
+    #[diesel(sql_type = Bool)]
+    pub opencode: bool,
     /// Uncached input plus cache writes.
     #[diesel(sql_type = BigInt)]
     pub input: i64,
@@ -134,17 +138,20 @@ pub struct DayBar {
     pub claude_output: f32,
     pub cache_read: f32,
     pub qwen_output: f32,
+    pub opencode_output: f32,
 }
 
 /// Bars for `days` days starting at `first_day`, empty days included. Cache reads dwarf everything else, so they
 /// only count when shown.
 pub fn day_bars(rows: &[DayRow], first_day: i64, days: i64, cache_reads: bool) -> Vec<DayBar> {
-    let totals: Vec<[i64; 4]> = (first_day..first_day + days)
+    let totals: Vec<[i64; 5]> = (first_day..first_day + days)
         .map(|day| {
-            let mut parts = [0; 4];
+            let mut parts = [0; 5];
             for row in rows.iter().filter(|row| row.day == day) {
                 if row.qwen {
                     parts[3] += row.output;
+                } else if row.opencode {
+                    parts[4] += row.output;
                 } else {
                     parts[0] += row.input;
                     parts[1] += row.output;
@@ -169,6 +176,7 @@ pub fn day_bars(rows: &[DayRow], first_day: i64, days: i64, cache_reads: bool) -
             claude_output: parts[1] as f32 / tallest,
             cache_read: parts[2] as f32 / tallest,
             qwen_output: parts[3] as f32 / tallest,
+            opencode_output: parts[4] as f32 / tallest,
         })
         .collect()
 }
@@ -231,6 +239,7 @@ pub fn agent_label(agent: &str) -> &'static str {
         CLAUDE => "Claude",
         SUBAGENT => "Claude subagent",
         QWEN => "Qwen",
+        OPENCODE => "opencode",
         _ => "Other",
     }
 }

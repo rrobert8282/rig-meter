@@ -23,12 +23,12 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | Area | Metric | Unit | Source | Sampled |
 |---|---|---|---|---|
 | CPU | Total and per-core load | % | `sysinfo` | 1 s |
-| CPU | Clock speed (`sysinfo` only reports the base clock on Windows) | MHz | LHM | 2 s |
-| CPU | Package temperature | °C | LHM | 2 s |
-| CPU | Package power | W | LHM | 2 s |
-| CPU | Thermal throttling (Tctl within 2 °C of the 95 °C limit; AMD has no throttle sensor) | flag | LHM | 2 s |
+| CPU | Clock speed of the fastest core (`sysinfo` only reports the base clock on Windows) | MHz | LHM | 1 s |
+| CPU | Package temperature | °C | LHM | 1 s |
+| CPU | Package power | W | LHM | 1 s |
+| CPU | Thermal throttling (Tctl within 2 °C of the 95 °C limit; AMD has no throttle sensor) | flag | LHM | 1 s |
 | GPU | Load, VRAM used / total | %, MB | NVML (NVIDIA) or LHM | 1 s |
-| GPU | Temperature, power, core clock, fan | °C, W, MHz, % | NVML or LHM | 2 s |
+| GPU | Temperature, power, core clock, fan | °C, W, MHz, % | NVML or LHM | 1 s |
 | Memory | Used, available, committed, pagefile | MB | `sysinfo`, `GetPerformanceInfo` | 1 s |
 | Memory | WSL (`VmmemWSL`, a protected process: read through its performance counter) | MB | Windows PDH counters | 5 s |
 | Storage | Free space per drive | GB, % | `sysinfo` | 60 s |
@@ -37,12 +37,12 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | Network | Data used per day / month | GB | sum of the above | — |
 | Network | Latency to gateway and to internet host, jitter, packet loss | ms, % | ICMP ping | 5 s |
 | Network | Speed test: download, upload, loaded latency | Mbit/s, ms | Cloudflare speed endpoints | every 2 h + on demand |
-| Power | CPU W + GPU W + baseline = estimated system power | W | LHM, NVML, config | 2 s |
+| Power | CPU W + GPU W + baseline = estimated system power | W | LHM, NVML, config | 1 s |
 | Power | Energy and cost per day / month | kWh, currency | integrated from the above | — |
-| Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 2 s |
+| Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 1 s |
 | System | Uptime, process count | | `sysinfo` | 60 s |
 | System | Top 10 processes by CPU and by memory | %, MB | `sysinfo` | snapshot every 60 s |
-| Agents | Claude Code and Qwen token usage | tokens | log files ([Agents](#agents-token-meter)) | 5 s |
+| Agents | Claude Code, Qwen and opencode token usage | tokens | log files, opencode's database ([Agents](#agents-token-meter)) | 5 s |
 
 ### Tier 2
 
@@ -83,6 +83,21 @@ What the JSON looks like (checked in phase 0, saved as `tests/fixtures/lhm.json`
 - The Ryzen iGPU reports its own power, but it's already inside CPU package power: don't add it twice.
 - LHM also gives NVMe temperature, life and wear, so that tier 2 metric costs almost nothing.
 
+How the tree becomes metrics (`collectors/lhm.rs`, phase 4):
+
+- Polled every second, like the other live values (LHM itself updates once a second), so every live chart covers
+  the same 10 minutes. A failed request waits 10 seconds before the next try.
+- CPU (`/amdcpu/0` or `/intelcpu/0`): `power/0` is package power on both vendors. Temperature is AMD's
+  `temperature/2` (Tctl/Tdie) or `temperature/0` (Tctl, when the two differ); on Intel, whose package sensor has no
+  fixed index, the hottest CPU sensor. Clock is the fastest core (every clock but `clock/0`, the bus).
+- GPU, only when NVML isn't reading one: the first of `/gpu-nvidia/`, `/gpu-amd/`, `/gpu-intel…`. Load, temperature,
+  power, clock are sensor 0 of their type; fan is the first control (%). Memory sensors are matched by name
+  (`GPU Memory Used` / `GPU Memory Total`), the one exception to "never `Text`": their indices differ between NVIDIA
+  and AMD. A GPU with under 4 GB is integrated, and its power is left out (it's inside the CPU package).
+- Thermals: every `Temperature` and `Fan` sensor, keyed `temp.<hardware>.<index>` / `fan.<hardware>.<index>`
+  (`temp.lpc-it8689e-0.2`), grouped under the top-level hardware's name (the board's for its sensor chip). DIMM
+  sensors after 0 and NVMe sensors 10 and up are limits, not readings, and are skipped.
+
 If LHM isn't running, its tiles show "LibreHardwareMonitor not running" with a link to these steps; everything else
 keeps working.
 
@@ -104,9 +119,13 @@ while the PC is already moving more than 5 Mbit/s, which would distort the resul
 
 ### Power estimate
 
-`system W = CPU package W + GPU W + baseline_watts`. The baseline (motherboard, RAM, drives, fans, PSU losses) is a
-config value, default 40 W. The UI labels it "estimated". Energy is the integral of that over time; cost is energy ×
-`price_per_kwh`.
+`system W = CPU package W + GPU W + baseline_watts`, stored as `power.system`. The baseline (motherboard, RAM, drives,
+fans, PSU losses) is a config value, default 40 W. The UI labels it "estimated". Without CPU power (LHM not running)
+there's no estimate; a missing GPU value counts as 0 W.
+
+Energy is the sum of stored rows times the time each stands for: today from 5-second raw rows, earlier days from
+1-minute rollups. A sleeping or closed PC writes no rows, so gaps count nothing. Days are local days. Cost is energy ×
+`price_per_kwh`, shown only when a price is set.
 
 ### Agents (token meter)
 
@@ -155,6 +174,21 @@ tokens Qwen handled minus what Claude read of her answer. It ignores the instruc
 reviewed, so it is an upper bound; the UI labels it that way.
 
 The log has no id, so a record's key is `qwen:<ts>:<tool>:<in>:<out>:<returned>`; re-reading the file adds nothing.
+
+#### opencode database
+
+`\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db`, opencode's own SQLite database (it has no
+usage log). Each assistant row of the `message` table has JSON `data` with `modelID`, `path.cwd` (the project
+folder), `time.created` (Unix ms) and `tokens` (`input`, `output`, `reasoning`, `cache.read`, `cache.write`). A record
+is one message: key `opencode:<message id>`, session `session_id`, output = output + reasoning. User messages and
+assistant messages without tokens (failed calls) count nothing. opencode is tracked alongside Claude and Qwen, with
+its own tile, bar colour (`#6CC4E8`) and rows in the session table; it doesn't count toward "Saved by Qwen".
+
+The database is live and in WAL mode, with recent messages still in `opencode.db-wal`, and SQLite can't share a WAL
+database across `\\wsl.localhost`. So when the `.db` or `-wal` file changed (size or modification time), both are
+copied to `%TEMP%\rig-meter` and the copy is read: only messages with `time_updated` past the last one read, a
+position kept in `source_offsets` like a log's byte offset. A message still being written is read again when it
+changes, and the store keeps its largest counts.
 
 #### Reading the logs
 
@@ -207,7 +241,7 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 | **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the range. |
 | **Processes** | Top processes now, and the snapshot at any point you click on a chart elsewhere. |
-| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound"), tokens-per-day stacked bars, sortable session table. |
+| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output), tokens-per-day stacked bars, sortable session table. |
 
 ### Style
 
@@ -215,7 +249,7 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 - Background `#0D1117`, surfaces `#161B22` / `#1F2630`, borders `#2A3340`, text `#E6EDF3`, muted text `#8B98A5`.
 - One accent per area, the same on every page: CPU `#4F8CFF`, GPU `#A970FF`, memory `#2BC4A8`, storage `#5FB3C8`,
   network `#3FCF8E`, power `#F5A524`. Warning `#F5A524`, critical `#F7555B`.
-- Agents page: Claude `#E07A5F`, Qwen `#E46FB4`.
+- Agents page: Claude `#E07A5F`, Qwen `#E46FB4`, opencode `#6CC4E8`.
 - Numbers in a tabular (monospaced digits) font so they don't jitter while updating; short forms in tiles
   (`12.4k`, `1.2M`, `3.4 GB`).
 - Status dots: green / amber / red against the thresholds in the config.
@@ -304,8 +338,10 @@ ui/
 src/
   main.rs              start threads, open the database, show the window
   lib.rs               the modules, so integration tests in tests/ can use them
-  ui_bridge.rs         fills the visible page once a second (with agents_page.rs, the only Slint-aware code)
+  ui_bridge.rs         fills the visible page once a second (with the *_page.rs files, the only Slint-aware code)
   agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
+  power_page.rs        the Power page: live estimate, energy per day and month (read once a minute)
+  thermals.rs          the Thermals page's rows: grouped sensors with min / max
   usage.rs             token sums, ranges, per-day bars, table sorting
   live.rs              in-memory ring buffers (last 10 min at 1 s) for live charts
   chart.rs             SVG path strings for charts
@@ -319,8 +355,11 @@ src/
     pdh.rs             Windows performance counter queries
     disk_io.rs         disk throughput and active time (PDH)
     processes.rs       process count and WSL memory (PDH)
-    agents/            the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs
-    gpu.rs, lhm.rs, power.rs, ping.rs, speedtest.rs     (phases 4–5)
+    agents/            the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
+    gpu.rs             NVML (NVIDIA)
+    lhm.rs             LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
+    power.rs           system power estimate, energy and cost maths
+    ping.rs, speedtest.rs                                (phase 5)
   db/
     mod.rs             open, pragmas, embedded migrations
     schema.rs          generated by `diesel print-schema`
@@ -376,7 +415,7 @@ pub struct UsageRecord {
 | `sysinfo` | CPU, memory, disks, network, processes |
 | `nvml-wrapper` | NVIDIA GPU, including power |
 | `windows-sys` | PDH counters, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
-| `ureq` | blocking HTTP: LHM JSON and the speed test |
+| `ureq` | blocking HTTP: LHM JSON and the speed test (no TLS features yet; the speed test will add them) |
 | `diesel` (`sqlite`), `diesel_migrations`, `libsqlite3-sys` (`bundled`) | typed database access and migrations |
 | `serde`, `serde_json` | log lines and LHM JSON, with `#[serde(default)]`, ignoring unknown fields |
 | `chrono` | timestamps; Qwen's local `ts` gets the machine's offset |
@@ -391,6 +430,7 @@ folder.
 [agents]
 claude_projects = '\\wsl.localhost\Ubuntu\home\user\.claude\projects'
 qwen_usage = '\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl'
+opencode_db = '\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db'
 
 [sensors]
 lhm_url = 'http://localhost:8085/data.json'
@@ -436,10 +476,13 @@ it at login, next to LibreHardwareMonitor's.
   optional fields, subagent and `<synthetic>` lines, timestamps with an offset, Qwen local times.
 - Agent log reading: incremental reads with a temp file. Append lines, append a partial line then finish it,
   truncate and rewrite.
-- `collectors/lhm.rs`: flatten a saved `data.json` (fixture) into the expected metric keys; missing sensors.
+- `collectors/lhm.rs`: flatten a saved `data.json` (fixture) into the expected metric keys; missing sensors, the
+  Tctl fallback and throttling, GPU left to NVML, an integrated GPU's power left out, limit sensors skipped.
 - `collectors/ping.rs`, `speedtest.rs`: the maths only (jitter, loss window, Mbit/s from bytes and time), not the
   network calls.
-- `collectors/power.rs`: energy integration across gaps (a sleeping PC must not count the gap), cost.
+- `collectors/power.rs`, `power_page.rs`: the estimate, energy across gaps (a sleeping PC must not count the gap),
+  local days, cost; energy for today, the month and 30 days from an in-memory database.
+- `thermals.rs`: grouping, min / max over the live window, two balanced columns.
 - `collectors/system.rs`: network byte counter resets (a counter that went down means a reboot or adapter reset).
 - `db/`: migrations run on an empty in-memory DB; rollups give the right min / avg / max; retention deletes only
   expired rows; usage dedupe keeps the largest counts, offsets persist, totals per range and project, per-day and

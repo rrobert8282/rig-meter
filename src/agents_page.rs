@@ -157,6 +157,19 @@ fn tiles(totals: &Totals) -> Vec<Tile> {
             totals.tokens_saved().max(0.0),
             "estimate, upper bound".into(),
         ),
+        stat(
+            "opencode output",
+            totals.opencode.output as f64,
+            format!(
+                "{} requests · {} in",
+                totals.opencode.requests,
+                format::short(
+                    (totals.opencode.input
+                        + totals.opencode.cache_write
+                        + totals.opencode.cache_read) as f64
+                )
+            ),
+        ),
     ]
 }
 
@@ -172,6 +185,7 @@ fn ui_day_bar(bar: &usage::DayBar, days_ago: i64, total_days: i64) -> UiDayBar {
         claude_output: bar.claude_output,
         cache_read: bar.cache_read,
         qwen_output: bar.qwen_output,
+        opencode_output: bar.opencode_output,
     }
 }
 
