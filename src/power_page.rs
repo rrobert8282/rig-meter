@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::db::samples::{self, Resolution};
 use crate::db::{self, writer::BUCKET_SECONDS};
 use crate::format;
+use crate::history::History;
 use crate::live::{Live, WINDOW};
 use crate::ui::{AppWindow, Bar, Tile};
 use crate::ui_bridge::set_list;
@@ -102,7 +103,14 @@ impl PowerPage {
         self.energy.as_ref().map(|energy| energy.today_kwh)
     }
 
-    pub fn show(&mut self, window: &AppWindow, live: &Live, config: &Config, lhm_note: &str) {
+    pub fn show(
+        &mut self,
+        window: &AppWindow,
+        live: &Live,
+        history: &mut History,
+        config: &Config,
+        lhm_note: &str,
+    ) {
         self.refresh();
         let price = config.power.price_per_kwh;
         let currency = &config.power.currency;
@@ -152,9 +160,9 @@ impl PowerPage {
             window.set_power_tiles(model)
         });
 
-        let watts = live.values("power.system");
-        let cpu_values = live.values("cpu.package.power");
-        let gpu_values = live.values("gpu.power");
+        let watts = history.values(live, "power.system");
+        let cpu_values = history.values(live, "cpu.package.power");
+        let gpu_values = history.values(live, "gpu.power");
         let max = chart::scale(&watts, baseline + 50.0) * 1.1;
         window.set_power_area(chart::area_path(&watts, WINDOW, max).into());
         window.set_power_line(chart::line_path(&watts, WINDOW, max).into());

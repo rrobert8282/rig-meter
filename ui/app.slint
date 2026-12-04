@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Alert, Bar, DayBar, Fact, ThermalRow, Tile, UsageRow } from "widgets.slint";
+import { Alert, Bar, DayBar, Fact, Pill, ThermalRow, Tile, UsageRow } from "widgets.slint";
 import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, ThermalsPage } from "pages.slint";
 
 export { Alert, Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
@@ -115,6 +115,13 @@ export component AppWindow inherits Window {
     callback processes-pick(float);
     callback processes-now();
 
+    // The top bar's range; the order is `Range::ALL` in src/history.rs.
+    in-out property <int> range: 0;
+    in property <string> range-span: "last 10 minutes";
+    in property <string> history-error;
+    callback range-changed();
+    property <[string]> ranges: ["Live", "24 h", "7 d", "30 d"];
+
     in-out property <int> agents-range: 1;
     in property <[string]> agents-projects;
     in-out property <int> agents-project: 0;
@@ -201,6 +208,21 @@ export component AppWindow inherits Window {
                     font-weight: 600;
                 }
 
+                // Only pages with history charts: Overview, CPU & GPU, Memory & Storage, Network, Power.
+                if root.current-page <= 4: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+
+                    for label[i] in root.ranges: Pill {
+                        text: label;
+                        selected: i == root.range;
+                        clicked => {
+                            root.range = i;
+                            root.range-changed();
+                        }
+                    }
+                }
+
                 Text {
                     horizontal-stretch: 1;
                     // The Overview lists every alert in its banner.
@@ -210,6 +232,12 @@ export component AppWindow inherits Window {
                     horizontal-alignment: right;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+
+                Text {
+                    text: root.history-error;
+                    color: Theme.warning;
+                    vertical-alignment: center;
                 }
 
                 Text {
@@ -231,6 +259,7 @@ export component AppWindow inherits Window {
             }
 
             if root.current-page == 1: CpuGpuPage {
+                span: root.range-span;
                 vertical-stretch: 1;
                 cores: root.cores;
                 cpu-line: root.cpu-line;
@@ -246,6 +275,7 @@ export component AppWindow inherits Window {
             }
 
             if root.current-page == 2: MemoryStoragePage {
+                span: root.range-span;
                 vertical-stretch: 1;
                 memory-facts: root.memory-facts;
                 memory-line: root.memory-line;
@@ -258,6 +288,7 @@ export component AppWindow inherits Window {
             }
 
             if root.current-page == 3: NetworkPage {
+                span: root.range-span;
                 vertical-stretch: 1;
                 tiles: root.network-tiles;
                 down-area: root.network-down-area;
@@ -279,6 +310,7 @@ export component AppWindow inherits Window {
             }
 
             if root.current-page == 4: PowerPage {
+                span: root.range-span;
                 vertical-stretch: 1;
                 tiles: root.power-tiles;
                 area: root.power-area;

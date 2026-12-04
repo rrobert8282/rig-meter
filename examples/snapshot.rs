@@ -10,6 +10,7 @@ use rig_meter::collectors::{SharedHardware, SharedProcesses, speedtest};
 use rig_meter::config::Config;
 use rig_meter::db;
 use rig_meter::db::models::ProcessRow;
+use rig_meter::history::History;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
@@ -81,6 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             speedtest::spawn(0, None, db_sender),
         ),
         processes: ProcessesPage::new(db::open(":memory:").ok()),
+        history: History::new(db::open(":memory:").ok()),
     };
     // Alerts show at once, so a frame can show them.
     let mut config = Config::default();

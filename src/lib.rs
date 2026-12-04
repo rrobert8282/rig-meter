@@ -5,6 +5,7 @@ pub mod collectors;
 pub mod config;
 pub mod db;
 pub mod format;
+pub mod history;
 pub mod live;
 pub mod network_page;
 pub mod power_page;

@@ -6,6 +6,7 @@ use crate::alerts::{self, Alerts};
 use crate::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
 use crate::config::Config;
 use crate::db::writer::Message;
+use crate::history::{History, Range};
 use crate::live::{Live, WINDOW};
 use crate::network_page::{self, NetworkPage, Traffic};
 use crate::power_page::PowerPage;
@@ -52,6 +53,8 @@ pub struct Pages {
     pub power: PowerPage,
     pub network: NetworkPage,
     pub processes: ProcessesPage,
+    /// The range picked in the top bar, for every history chart.
+    pub history: History,
 }
 
 struct State {
@@ -120,6 +123,20 @@ pub fn start(
                     .pages
                     .agents
                     .sort_by(&window, column as usize);
+            }
+        }
+    });
+
+    window.on_range_changed({
+        let state = state.clone();
+        let window = window.as_weak();
+        move || {
+            if let Some(window) = window.upgrade() {
+                let range = Range::from_index(window.get_range());
+                window.set_range_span(range.span().into());
+                let mut state = state.borrow_mut();
+                state.pages.history.set_range(range);
+                show(&window, &mut state);
             }
         }
     });
@@ -216,6 +233,7 @@ fn check_alerts(window: &AppWindow, state: &mut State) {
 /// Only the visible page is built: hidden charts would cost CPU for nothing.
 fn show(window: &AppWindow, state: &mut State) {
     let live = &state.live;
+    let history = &mut state.pages.history;
     let hardware = state
         .hardware
         .lock()
@@ -225,21 +243,22 @@ fn show(window: &AppWindow, state: &mut State) {
     match window.get_current_page() {
         OVERVIEW => {
             state.pages.power.refresh();
-            window.set_cpu_tile(cpu_tile(live, config));
-            window.set_gpu_tile(gpu_tile(live, &hardware, config));
-            window.set_memory_tile(memory_tile(live));
-            window.set_storage_tile(storage_tile(live, config));
+            window.set_cpu_tile(cpu_tile(live, history, config));
+            window.set_gpu_tile(gpu_tile(live, history, &hardware, config));
+            window.set_memory_tile(memory_tile(live, history));
+            window.set_storage_tile(storage_tile(live, history, config));
             let today = state.pages.network.today();
-            window.set_network_tile(network_tile(live, config, today));
-            window.set_power_tile(power_tile(live, state.pages.power.today_kwh(), config));
+            window.set_network_tile(network_tile(live, history, config, today));
+            let today_kwh = state.pages.power.today_kwh();
+            window.set_power_tile(power_tile(live, history, today_kwh, config));
         }
-        CPU => show_cpu_gpu(window, live, &hardware, config),
-        MEMORY_STORAGE => show_memory_storage(window, live, config),
-        NETWORK => state.pages.network.show(window, live, config),
+        CPU => show_cpu_gpu(window, live, history, &hardware, config),
+        MEMORY_STORAGE => show_memory_storage(window, live, history, config),
+        NETWORK => state.pages.network.show(window, live, history, config),
         POWER => state
             .pages
             .power
-            .show(window, live, config, &lhm_note(&hardware)),
+            .show(window, live, history, config, &lhm_note(&hardware)),
         THERMALS => show_thermals(window, live, &hardware, config),
         PROCESSES => {
             let top = state.top.lock().map(|top| top.clone()).unwrap_or_default();
@@ -248,6 +267,12 @@ fn show(window: &AppWindow, state: &mut State) {
         AGENTS => state.pages.agents.refresh(window),
         _ => {}
     }
+    let error = state
+        .pages
+        .history
+        .error()
+        .map(|error| format!("Couldn't read history: {error}"));
+    window.set_history_error(error.unwrap_or_default().into());
 }
 
 /// Empty while LHM answers, or before the first try.
@@ -261,7 +286,7 @@ fn lhm_note(hardware: &Hardware) -> String {
     }
 }
 
-fn cpu_tile(live: &Live, config: &Config) -> Tile {
+fn cpu_tile(live: &Live, history: &mut History, config: &Config) -> Tile {
     let load = live.latest("cpu.total.load");
     let temp = live.latest("cpu.package.temp");
     let uptime = live
@@ -271,7 +296,7 @@ fn cpu_tile(live: &Live, config: &Config) -> Tile {
     let temp_text = temp
         .map(|c| format!(" · {}", format::celsius(c)))
         .unwrap_or_default();
-    let (line, area) = sparkline(&live.values("cpu.total.load"), 100.0);
+    let (line, area) = sparkline(&history.values(live, "cpu.total.load"), 100.0);
     Tile {
         title: "CPU".into(),
         value: or_dash(load.map(format::percent)),
@@ -282,7 +307,7 @@ fn cpu_tile(live: &Live, config: &Config) -> Tile {
     }
 }
 
-fn gpu_tile(live: &Live, hardware: &Hardware, config: &Config) -> Tile {
+fn gpu_tile(live: &Live, history: &mut History, hardware: &Hardware, config: &Config) -> Tile {
     let load = live.latest("gpu.load");
     let temp = live.latest("gpu.temp");
     let detail = [
@@ -290,7 +315,7 @@ fn gpu_tile(live: &Live, hardware: &Hardware, config: &Config) -> Tile {
         live.latest("gpu.power").map(format::watts),
         hardware.gpu_name.clone(),
     ];
-    let (line, area) = sparkline(&live.values("gpu.load"), 100.0);
+    let (line, area) = sparkline(&history.values(live, "gpu.load"), 100.0);
     Tile {
         title: "GPU".into(),
         value: or_dash(load.map(format::percent)),
@@ -306,8 +331,8 @@ fn gpu_tile(live: &Live, hardware: &Hardware, config: &Config) -> Tile {
     }
 }
 
-fn power_tile(live: &Live, today_kwh: Option<f64>, config: &Config) -> Tile {
-    let watts = live.values("power.system");
+fn power_tile(live: &Live, history: &mut History, today_kwh: Option<f64>, config: &Config) -> Tile {
+    let watts = history.values(live, "power.system");
     let today = today_kwh.map(|kwh| {
         let cost = crate::collectors::power::cost(kwh, config.power.price_per_kwh)
             .map(|cost| format!(" · {}", format::money(cost, &config.power.currency)))
@@ -328,7 +353,7 @@ fn power_tile(live: &Live, today_kwh: Option<f64>, config: &Config) -> Tile {
     }
 }
 
-fn memory_tile(live: &Live) -> Tile {
+fn memory_tile(live: &Live, history: &mut History) -> Tile {
     let used = live.latest("memory.used");
     let total = live.latest("memory.total").unwrap_or(0.0);
     let wsl = live
@@ -336,7 +361,7 @@ fn memory_tile(live: &Live) -> Tile {
         .filter(|&mb| mb > 0.0)
         .map(|mb| format!(" · WSL {}", format::bytes(mb * MB)))
         .unwrap_or_default();
-    let (line, area) = sparkline(&live.values("memory.used"), total);
+    let (line, area) = sparkline(&history.values(live, "memory.used"), total);
     Tile {
         title: "Memory".into(),
         value: or_dash(used.map(|mb| format::bytes(mb * MB))),
@@ -347,13 +372,13 @@ fn memory_tile(live: &Live) -> Tile {
     }
 }
 
-fn storage_tile(live: &Live, config: &Config) -> Tile {
+fn storage_tile(live: &Live, history: &mut History, config: &Config) -> Tile {
     let fullest = live
         .names("drive")
         .into_iter()
         .filter_map(|drive| Some((live.latest(&format!("drive.{drive}.used_pct"))?, drive)))
         .max_by(|a, b| a.0.total_cmp(&b.0));
-    let (line, area) = sparkline(&live.values("disk.total.active"), 100.0);
+    let (line, area) = sparkline(&history.values(live, "disk.total.active"), 100.0);
     let (value, detail, level) = match fullest {
         Some((used_pct, drive)) => {
             let free = live
@@ -378,7 +403,12 @@ fn storage_tile(live: &Live, config: &Config) -> Tile {
     }
 }
 
-fn network_tile(live: &Live, config: &Config, today: Option<Traffic>) -> Tile {
+fn network_tile(
+    live: &Live,
+    history: &mut History,
+    config: &Config,
+    today: Option<Traffic>,
+) -> Tile {
     let Some(interface) = busiest_interface(live) else {
         return Tile {
             title: "Network".into(),
@@ -386,7 +416,8 @@ fn network_tile(live: &Live, config: &Config, today: Option<Traffic>) -> Tile {
             ..Default::default()
         };
     };
-    let down = live.values(&format!("net.{interface}.down"));
+    let down = history.values(live, &format!("net.{interface}.down"));
+    let down_now = live.latest(&format!("net.{interface}.down")).unwrap_or(0.0);
     let up = live.latest(&format!("net.{interface}.up")).unwrap_or(0.0);
     let internet = network_page::internet_target(config);
     let ping = internet.and_then(|target| live.latest(&format!("ping.{target}.latency")));
@@ -399,7 +430,7 @@ fn network_tile(live: &Live, config: &Config, today: Option<Traffic>) -> Tile {
     let (line, area) = sparkline(&down, chart::scale(&down, 1.0));
     Tile {
         title: "Network".into(),
-        value: format!("↓ {}", format::mbit(down.last().copied().unwrap_or(0.0))).into(),
+        value: format!("↓ {}", format::mbit(down_now)).into(),
         detail: detail
             .into_iter()
             .flatten()
@@ -416,7 +447,13 @@ fn network_tile(live: &Live, config: &Config, today: Option<Traffic>) -> Tile {
     }
 }
 
-fn show_cpu_gpu(window: &AppWindow, live: &Live, hardware: &Hardware, config: &Config) {
+fn show_cpu_gpu(
+    window: &AppWindow,
+    live: &Live,
+    history: &mut History,
+    hardware: &Hardware,
+    config: &Config,
+) {
     let cores = (0..core_count(live))
         .map(|i| {
             let load = live.latest(&format!("cpu.core{i}.load")).unwrap_or(0.0);
@@ -430,18 +467,19 @@ fn show_cpu_gpu(window: &AppWindow, live: &Live, hardware: &Hardware, config: &C
         .collect();
     set_list(window.get_cores(), cores, |model| window.set_cores(model));
 
-    let (line, area) = sparkline(&live.values("cpu.total.load"), 100.0);
+    let (line, area) = sparkline(&history.values(live, "cpu.total.load"), 100.0);
     window.set_cpu_line(line);
     window.set_cpu_area(area);
-    let (line, area) = sparkline(&live.values("gpu.load"), 100.0);
+    let (line, area) = sparkline(&history.values(live, "gpu.load"), 100.0);
     window.set_gpu_line(line);
     window.set_gpu_area(area);
-    window.set_cpu_temp_line(
-        chart::line_path(&live.values("cpu.package.temp"), WINDOW, 100.0).into(),
-    );
-    window.set_gpu_temp_line(chart::line_path(&live.values("gpu.temp"), WINDOW, 100.0).into());
-    // Flags are 0 or 1: an area scaled to 1 fills the chart's height wherever the CPU throttled.
-    let throttling = live.values("cpu.throttling");
+    let cpu_temp = history.values(live, "cpu.package.temp");
+    window.set_cpu_temp_line(chart::line_path(&cpu_temp, WINDOW, 100.0).into());
+    let gpu_temp = history.values(live, "gpu.temp");
+    window.set_gpu_temp_line(chart::line_path(&gpu_temp, WINDOW, 100.0).into());
+    // Flags are 0 or 1: an area scaled to 1 fills the chart's height wherever the CPU throttled. Over a range,
+    // a slot's height is the share of its time spent throttling.
+    let throttling = history.values(live, "cpu.throttling");
     let marks = if throttling.iter().any(|&flag| flag > 0.0) {
         chart::area_path(&throttling, WINDOW, 1.0)
     } else {
@@ -566,7 +604,7 @@ fn show_thermals(window: &AppWindow, live: &Live, hardware: &Hardware, config: &
     window.set_thermals_note(note.into());
 }
 
-fn show_memory_storage(window: &AppWindow, live: &Live, config: &Config) {
+fn show_memory_storage(window: &AppWindow, live: &Live, history: &mut History, config: &Config) {
     let mb = |key: &str| live.latest(key).map(|mb| format::bytes(mb * MB));
     let committed = live
         .latest("memory.committed")
@@ -591,7 +629,7 @@ fn show_memory_storage(window: &AppWindow, live: &Live, config: &Config) {
     });
 
     let total = live.latest("memory.total").unwrap_or(0.0);
-    let (line, area) = sparkline(&live.values("memory.used"), total);
+    let (line, area) = sparkline(&history.values(live, "memory.used"), total);
     window.set_memory_line(line);
     window.set_memory_area(area);
 
@@ -622,8 +660,8 @@ fn show_memory_storage(window: &AppWindow, live: &Live, config: &Config) {
         window.set_drives(model)
     });
 
-    let read = live.values("disk.total.read");
-    let write = live.values("disk.total.write");
+    let read = history.values(live, "disk.total.read");
+    let write = history.values(live, "disk.total.write");
     let max = chart::scale(&read, 1.0).max(chart::scale(&write, 1.0));
     window.set_disk_read_line(chart::line_path(&read, WINDOW, max).into());
     window.set_disk_read_area(chart::area_path(&read, WINDOW, max).into());

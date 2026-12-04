@@ -4,6 +4,7 @@ use rig_meter::agents_page::AgentsPage;
 use rig_meter::collectors::{self, agents, ping, speedtest};
 use rig_meter::config::{self, Config};
 use rig_meter::db::{self, network, writer};
+use rig_meter::history::History;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
@@ -59,6 +60,7 @@ fn main() -> Result<(), slint::PlatformError> {
         power: PowerPage::new(open_database().ok()),
         network: NetworkPage::new(open_database().ok(), speedtest),
         processes: ProcessesPage::new(open_database().ok()),
+        history: History::new(open_database().ok()),
     };
 
     agents::spawn(

@@ -55,6 +55,8 @@ export component OverviewPage inherits VerticalLayout {
 }
 
 export component CpuGpuPage inherits VerticalLayout {
+    // The picked range, for chart titles: "last 24 hours".
+    in property <string> span: "last 10 minutes";
     in property <[Bar]> cores;
     in property <string> cpu-line;
     in property <string> cpu-area;
@@ -74,7 +76,7 @@ export component CpuGpuPage inherits VerticalLayout {
         vertical-stretch: 1;
 
         Card {
-            title: "CPU load, last 10 minutes";
+            title: "CPU load, " + root.span;
             LineChart {
                 vertical-stretch: 1;
                 line: root.cpu-line;
@@ -84,7 +86,7 @@ export component CpuGpuPage inherits VerticalLayout {
         }
 
         Card {
-            title: "GPU load, last 10 minutes";
+            title: "GPU load, " + root.span;
             LineChart {
                 vertical-stretch: 1;
                 line: root.gpu-line;
@@ -99,7 +101,7 @@ export component CpuGpuPage inherits VerticalLayout {
         vertical-stretch: 1;
 
         Card {
-            title: "Temperature, last 10 minutes (0–100 °C)";
+            title: "Temperature, " + root.span + " (0–100 °C)";
             horizontal-stretch: 1;
 
             HorizontalLayout {
@@ -171,6 +173,8 @@ export component CpuGpuPage inherits VerticalLayout {
 }
 
 export component PowerPage inherits VerticalLayout {
+    // The picked range, for chart titles: "last 24 hours".
+    in property <string> span: "last 10 minutes";
     in property <[Tile]> tiles;
     in property <string> area;
     in property <string> line;
@@ -191,7 +195,7 @@ export component PowerPage inherits VerticalLayout {
     }
 
     Card {
-        title: "Estimated power, last 10 minutes";
+        title: "Estimated power, " + root.span;
         vertical-stretch: 1;
 
         HorizontalLayout {
@@ -258,6 +262,8 @@ component PingLegend inherits HorizontalLayout {
 }
 
 export component NetworkPage inherits VerticalLayout {
+    // The picked range, for chart titles: "last 24 hours".
+    in property <string> span: "last 10 minutes";
     in property <[Tile]> tiles;
     in property <string> down-area;
     in property <string> down-line;
@@ -290,7 +296,7 @@ export component NetworkPage inherits VerticalLayout {
         vertical-stretch: 1;
 
         Card {
-            title: "Throughput, last 10 minutes";
+            title: "Throughput, " + root.span;
 
             HorizontalLayout {
                 spacing: 16px;
@@ -317,7 +323,7 @@ export component NetworkPage inherits VerticalLayout {
         }
 
         Card {
-            title: "Ping, last 10 minutes (0–" + root.ping-max + ")";
+            title: "Ping, " + root.span + " (0–" + root.ping-max + ")";
 
             PingLegend {
                 labels: root.ping-labels;
@@ -432,6 +438,8 @@ export component ThermalsPage inherits VerticalLayout {
 }
 
 export component MemoryStoragePage inherits HorizontalLayout {
+    // The picked range, for chart titles: "last 24 hours".
+    in property <string> span: "last 10 minutes";
     in property <[Fact]> memory-facts;
     in property <string> memory-line;
     in property <string> memory-area;
@@ -456,7 +464,7 @@ export component MemoryStoragePage inherits HorizontalLayout {
         }
 
         Card {
-            title: "Memory used, last 10 minutes";
+            title: "Memory used, " + root.span;
             vertical-stretch: 1;
             LineChart {
                 vertical-stretch: 1;
@@ -481,7 +489,7 @@ export component MemoryStoragePage inherits HorizontalLayout {
         }
 
         Card {
-            title: "Disk activity, last 10 minutes";
+            title: "Disk activity, " + root.span;
             vertical-stretch: 1;
 
             HorizontalLayout {

@@ -24,7 +24,10 @@ fn test_chart_area_path() {
         area_path(&[0.0, 100.0], 2, 100.0),
         "M0 100.0 L1 0.0 L1 100 L0 100 Z"
     );
-    assert_eq!(area_path(&[50.0], 4, 100.0), "M3 50.0 L3 100 L3 100 Z");
+    assert_eq!(
+        area_path(&[50.0], 4, 100.0),
+        "M2 50.0 L3 50.0 L3 100 L2 100 Z"
+    );
     assert_eq!(area_path(&[], 4, 100.0), "");
     assert_eq!(
         area_path(&[1.0, 2.0, 3.0, 4.0], 2, 4.0),
@@ -132,10 +135,30 @@ fn test_chart_spaced_line_path() {
 }
 
 #[test]
+fn test_chart_gaps_break_lines_and_areas() {
+    use rig_meter::chart::{area_path, line_path};
+
+    let values = [10.0, f64::NAN, f64::NAN, 30.0, 40.0];
+    // The lone first point becomes a dash, so it shows.
+    assert_eq!(
+        line_path(&values, 5, 100.0),
+        "M0 90.0 L1 90.0 M3 70.0 L4 60.0"
+    );
+    assert_eq!(
+        area_path(&values, 5, 100.0),
+        "M0 90.0 L1 90.0 L1 100 L0 100 Z M3 70.0 L4 60.0 L4 100 L3 100 Z"
+    );
+    // At the right edge it reaches left.
+    assert_eq!(line_path(&[f64::NAN, 50.0], 2, 100.0), "M0 50.0 L1 50.0");
+    assert_eq!(line_path(&[f64::NAN; 3], 3, 100.0), "");
+    assert_eq!(area_path(&[f64::NAN; 3], 3, 100.0), "");
+}
+
+#[test]
 fn test_chart_resample() {
     use rig_meter::chart::resample;
 
-    // Four slots of 10 seconds: two points average, an empty slot is 0, points outside are ignored.
+    // Four slots of 10 seconds: two points average, an empty slot is a gap (NaN), points outside are ignored.
     let points = [
         (0, 2.0),
         (5, 4.0),
@@ -144,8 +167,10 @@ fn test_chart_resample() {
         (40, 100.0),
         (-1, 100.0),
     ];
-    assert_eq!(resample(&points, 0, 40, 4), [3.0, 0.0, 9.0, 1.0]);
-    assert_eq!(resample(&[], 0, 40, 2), [0.0, 0.0]);
+    let slots = resample(&points, 0, 40, 4);
+    assert_eq!([slots[0], slots[2], slots[3]], [3.0, 9.0, 1.0]);
+    assert!(slots[1].is_nan());
+    assert!(resample(&[], 0, 40, 2).iter().all(|value| value.is_nan()));
 }
 
 #[test]

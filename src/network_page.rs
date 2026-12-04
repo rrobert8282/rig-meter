@@ -9,6 +9,7 @@ use crate::config::Config;
 use crate::db::models::SpeedTest;
 use crate::db::network::{self, TrafficSum};
 use crate::db::{self, writer::BUCKET_SECONDS};
+use crate::history::{History, Range};
 use crate::live::{Live, WINDOW};
 use crate::ui::{AppWindow, Bar, Fact, Tile};
 use crate::ui_bridge::{busiest_interface, set_list};
@@ -191,7 +192,13 @@ impl NetworkPage {
         self.error = (!errors.is_empty()).then(|| errors.join("; "));
     }
 
-    pub fn show(&mut self, window: &AppWindow, live: &Live, config: &Config) {
+    pub fn show(
+        &mut self,
+        window: &AppWindow,
+        live: &Live,
+        history: &mut History,
+        config: &Config,
+    ) {
         self.refresh();
         let targets = &config.network.ping_targets;
         let interface = busiest_interface(live);
@@ -206,8 +213,8 @@ impl NetworkPage {
 
         let (down, up) = match &interface {
             Some(name) => (
-                live.values(&format!("net.{name}.down")),
-                live.values(&format!("net.{name}.up")),
+                history.values(live, &format!("net.{name}.down")),
+                history.values(live, &format!("net.{name}.up")),
             ),
             None => Default::default(),
         };
@@ -219,14 +226,18 @@ impl NetworkPage {
         let latencies: Vec<Vec<f64>> = targets
             .iter()
             .take(CHART_TARGETS)
-            .map(|target| live.values(&format!("ping.{target}.latency")))
+            .map(|target| history.values(live, &format!("ping.{target}.latency")))
             .collect();
         let max = latencies
             .iter()
             .map(|values| chart::scale(values, 10.0))
             .fold(10.0, f64::max)
             * 1.1;
-        let step = ping::EVERY_SECONDS as usize;
+        // Live, a ping comes every 5 one-second slots; history has a value per slot.
+        let step = match history.range() {
+            Range::Live => ping::EVERY_SECONDS as usize,
+            _ => 1,
+        };
         let mut lines = latencies
             .iter()
             .map(|values| chart::spaced_line_path(values, step, WINDOW, max).into());

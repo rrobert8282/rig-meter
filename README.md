@@ -249,6 +249,12 @@ and a less stable API.
 One window, default 1280 × 800, resizable, dark only. A narrow icon sidebar on the left switches pages; a top bar
 shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last update.
 
+**The time range** applies to the charts of Overview, CPU & GPU, Memory & Storage, Network and Power, and shows only
+there (Thermals keeps its live min / max, Processes its 24-hour chart, Agents its own ranges). Live is the last 10
+minutes from memory, a point a second. The others are minute rollups averaged into the same 600 slots, so a slot is
+2.4 minutes at 24 h and 72 minutes at 30 d; a slot with no data (the PC was off) is a gap in the line, not a 0.
+They reload once a new slot has passed. Values printed as text (tiles, facts) and alerts are always live.
+
 | Page | Contents |
 |---|---|
 | **Overview** | One tile per area (CPU, GPU, memory, storage, network, power) with the current value, a 10-minute sparkline and a status dot. Alert banner. Today's energy, cost and data used. |
@@ -256,7 +262,7 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 | **Memory & Storage** | Memory breakdown including WSL, drives with free space bars, disk throughput chart. |
 | **Network** | Live up/down chart, latency/jitter/loss chart, speed test history with a "Run now" button, data used per day. |
 | **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
-| **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the range. |
+| **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the last 10 minutes. |
 | **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
 | **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output), tokens-per-day stacked bars, sortable session table. |
 
@@ -335,8 +341,8 @@ needs no migration: it gets a new `metrics` row the first time it's seen.
 | everything else | forever | small |
 
 A rollup job runs every minute in the writer thread: it aggregates finished minutes and hours, then deletes expired
-rows in small batches. The UI picks the table that fits the range: Live and 24 h use `samples`, 7 d and 30 d use
-`samples_1m`, longer uses `samples_1h`.
+rows in small batches. Live charts read memory; 24 h, 7 d and 30 d read `samples_1m` (measured: 8 charts of 30 days,
+43 k rows each, load in 90 ms in a release build). `samples_1h` is for anything longer.
 
 ### Pragmas
 
@@ -377,7 +383,8 @@ src/
   thermals.rs          the Thermals page's rows: grouped sensors with min / max
   usage.rs             token sums, ranges, per-day bars, table sorting
   live.rs              in-memory ring buffers (last 10 min at 1 s) for live charts
-  chart.rs             SVG path strings for charts
+  history.rs           the top bar's range and the chart values for it: live, or minute rollups in 600 slots
+  chart.rs             SVG path strings for charts, broken at gaps
   format.rs            numbers as the UI shows them
   status.rs            ok / warning / critical levels
   sample.rs            Sample { key, ts, value }
@@ -534,7 +541,8 @@ it at login, next to LibreHardwareMonitor's.
 - `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
   values that must not flicker, a hold of 0, the events stored, newest first.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
-  chart paths, the 10-minute window and stale values.
+  chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.
+- `history.rs`: pill order, a day of minute rollups into slots with the gaps left empty, Live reading memory.
 - Collectors: smoke tests against the real Windows APIs (they run on Windows through WSL interop).
 - The UI itself isn't unit-tested; keep logic out of `ui_bridge.rs` and the `.slint` files so it doesn't need to be.
 - To look at a page without a screen, `examples/snapshot.rs` renders it offscreen (Slint's software renderer) with

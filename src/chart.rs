@@ -1,4 +1,5 @@
 //! SVG path strings for Slint's `Path` element. Charts use a `slots` × 100 viewbox, newest value on the right.
+//! A `NaN` value is a gap (no data, e.g. the PC was off): lines break there and areas are drawn in pieces.
 
 use std::fmt::Write;
 
@@ -8,28 +9,66 @@ pub fn line_path(values: &[f64], slots: usize, max: f64) -> String {
 
 /// A line for values that come every `step` slots (a ping every 5 seconds on a 1-second chart).
 pub fn spaced_line_path(values: &[f64], step: usize, slots: usize, max: f64) -> String {
-    let fit = (slots.saturating_sub(1) / step + 1).min(slots);
-    let shown = &values[values.len().saturating_sub(fit)..];
-    let mut path = String::with_capacity(shown.len() * 12);
-    for (i, &value) in shown.iter().enumerate() {
-        if i > 0 {
-            path.push(' ');
+    let mut path = String::new();
+    for run in runs(values, step, slots) {
+        for (i, &(x, value)) in run.iter().enumerate() {
+            if !path.is_empty() {
+                path.push(' ');
+            }
+            let command = if i == 0 { 'M' } else { 'L' };
+            let _ = write!(path, "{command}{x} {:.1}", y(value, max));
         }
-        let command = if i == 0 { 'M' } else { 'L' };
-        let x = slots - 1 - (shown.len() - 1 - i) * step;
-        let _ = write!(path, "{command}{x} {:.1}", y(value, max));
     }
     path
 }
 
 /// The line closed down to the bottom edge, for a filled area under it.
 pub fn area_path(values: &[f64], slots: usize, max: f64) -> String {
-    let line = line_path(values, slots, max);
-    if line.is_empty() {
-        return line;
+    let mut path = String::new();
+    for run in runs(values, 1, slots) {
+        let (first_x, last_x) = (run[0].0, run[run.len() - 1].0);
+        for (i, &(x, value)) in run.iter().enumerate() {
+            if !path.is_empty() {
+                path.push(' ');
+            }
+            let command = if i == 0 { 'M' } else { 'L' };
+            let _ = write!(path, "{command}{x} {:.1}", y(value, max));
+        }
+        let _ = write!(path, " L{last_x} 100 L{first_x} 100 Z");
     }
-    let first_x = slots - values.len().min(slots);
-    format!("{line} L{} 100 L{first_x} 100 Z", slots - 1)
+    path
+}
+
+/// The values that fit, as (x, value) points placed from the right edge, split where a value is `NaN`.
+fn runs(values: &[f64], step: usize, slots: usize) -> Vec<Vec<(usize, f64)>> {
+    let fit = (slots.saturating_sub(1) / step + 1).min(slots);
+    let shown = &values[values.len().saturating_sub(fit)..];
+    let mut runs: Vec<Vec<(usize, f64)>> = Vec::new();
+    let mut in_gap = true;
+    for (i, &value) in shown.iter().enumerate() {
+        if value.is_nan() {
+            in_gap = true;
+            continue;
+        }
+        let x = slots - 1 - (shown.len() - 1 - i) * step;
+        if in_gap {
+            runs.push(Vec::new());
+            in_gap = false;
+        }
+        if let Some(run) = runs.last_mut() {
+            run.push((x, value));
+        }
+    }
+    // A lone point between gaps has no length to draw: widen it to a dash one slot long.
+    for run in runs.iter_mut().filter(|run| run.len() == 1 && slots > 1) {
+        let (x, value) = run[0];
+        if x + 1 < slots {
+            run.push((x + 1, value));
+        } else {
+            run.insert(0, (x - 1, value));
+        }
+    }
+    runs
 }
 
 /// The largest value, but at least `floor`, so a quiet chart doesn't blow noise up to full height.
@@ -45,7 +84,7 @@ fn y(value: f64, max: f64) -> f64 {
 }
 
 /// Averages `(ts, value)` points into `slots` equal slices of `from..to`, oldest first. A slice without points
-/// (the PC was off) is 0.
+/// (the PC was off) is `NaN`, a gap.
 pub fn resample(points: &[(i64, f64)], from: i64, to: i64, slots: usize) -> Vec<f64> {
     if slots == 0 {
         return Vec::new();
@@ -63,7 +102,7 @@ pub fn resample(points: &[(i64, f64)], from: i64, to: i64, slots: usize) -> Vec<
             if count > 0 {
                 sum / f64::from(count)
             } else {
-                0.0
+                f64::NAN
             }
         })
         .collect()
