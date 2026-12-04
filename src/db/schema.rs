@@ -1,6 +1,16 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
+    events (id) {
+        id -> Integer,
+        ts -> BigInt,
+        kind -> Text,
+        subject -> Text,
+        message -> Text,
+    }
+}
+
+diesel::table! {
     metrics (id) {
         id -> Integer,
         key -> Text,
@@ -89,6 +99,7 @@ diesel::joinable!(samples_1h -> metrics (metric_id));
 diesel::joinable!(samples_1m -> metrics (metric_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
+    events,
     metrics,
     process_snaps,
     samples,

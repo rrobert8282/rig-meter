@@ -275,9 +275,20 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 
 ### Alerts
 
-Thresholds in `config.toml` (CPU or GPU over 90 °C, a drive under 10 % free, packet loss over 2 %, a speed test under
-half the plan speed, …). An alert must hold for 30 seconds before it shows, so spikes don't flicker the banner. Alerts
-are stored in the `events` table.
+Thresholds in `config.toml`, checked once a second against the latest readings (`alerts.rs`):
+
+| Alert | When | Level |
+|---|---|---|
+| CPU or GPU temperature | at or over `temp_c` (90 °C) | critical |
+| CPU throttling | the throttling flag is set | warning |
+| A drive filling up | under `disk_free_pct` (10 %) free | critical |
+| Packet loss, per ping target | at or over `packet_loss_pct` (2 %) of the last 60 pings | critical |
+| Slow internet | the last speed test under half of `plan_down_mbps` or `plan_up_mbps` (only when set) | warning |
+
+A breach must last `hold_seconds` (30) before its alert shows, and an alert must be clear as long before it goes, so
+neither a spike nor a value hovering at its limit flickers the banner. While shown, its message follows the value
+("CPU at 92 °C"). Raising and clearing are stored in the `events` table. Active alerts, worst first, fill a banner on
+the Overview; other pages show the worst in the top bar, with "+N more".
 
 ## Storage
 
@@ -303,7 +314,7 @@ samples_1m     metric_id, ts, min, avg, max               1-minute rollups      
 samples_1h     metric_id, ts, min, avg, max               1-hour rollups         PK (metric_id, ts), WITHOUT ROWID
 speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
 process_snaps  ts, name, count, cpu_pct, mem_mb           top processes per minute PK (ts, name), WITHOUT ROWID
-events         id, ts, kind (alert, alert_cleared, boot, ip_change, …), metric_id, message
+events         id, ts, kind (alert, alert_cleared), subject ("cpu.package.temp"), message       index on ts
 usage_records  one row per Claude request or Qwen call     columns as UsageRecord below; UNIQUE dedupe_key, index on ts
 source_offsets path, byte_offset                          incremental log reading                WITHOUT ROWID
 ```
@@ -358,6 +369,7 @@ src/
   main.rs              start threads, open the database, show the window
   lib.rs               the modules, so integration tests in tests/ can use them
   ui_bridge.rs         fills the visible page once a second (with the *_page.rs files, the only Slint-aware code)
+  alerts.rs            thresholds, the hold before an alert shows or clears
   agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
   network_page.rs      the Network page: throughput, ping, speed tests, data used per day
   processes_page.rs    the Processes page: top lists now or at a picked moment, 24-hour CPU chart
@@ -388,6 +400,7 @@ src/
     models.rs          Queryable / Insertable structs
     samples.rs         write and read samples and rollups
     usage.rs           store usage records and offsets; the Agents page queries
+    events.rs          alerts raised and cleared
     network.rs         speed test history; traffic sums per day
     processes.rs       process snapshots
     maintenance.rs     rollups and retention
@@ -518,6 +531,8 @@ it at login, next to LibreHardwareMonitor's.
   expired rows; usage dedupe keeps the largest counts, offsets persist, totals per range and project, per-day and
   session grouping.
 - `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting.
+- `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
+  values that must not flicker, a hold of 0, the events stored, newest first.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths, the 10-minute window and stale values.
 - Collectors: smoke tests against the real Windows APIs (they run on Windows through WSL interop).

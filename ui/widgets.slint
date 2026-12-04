@@ -17,6 +17,12 @@ export struct Bar {
     level: int,
 }
 
+// Level as in Theme.level-color: 1 warning, 2 critical.
+export struct Alert {
+    message: string,
+    level: int,
+}
+
 export struct Fact {
     label: string,
     value: string,
@@ -567,6 +573,43 @@ export component ThermalList inherits VerticalLayout {
             color: Theme.text-muted;
             horizontal-alignment: right;
             vertical-alignment: center;
+        }
+    }
+}
+
+// Active alerts, one line each, on a tinted band in the colour of the worst.
+export component AlertBanner inherits Rectangle {
+    in property <[Alert]> alerts;
+
+    property <int> worst: alerts.length > 0 ? alerts[0].level : 0;
+
+    background: Theme.level-color(worst).transparentize(85%);
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.level-color(worst);
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+
+        for alert in root.alerts: HorizontalLayout {
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.level-color(alert.level);
+                }
+            }
+
+            Text {
+                text: alert.message;
+                color: Theme.text;
+                overflow: elide;
+            }
         }
     }
 }

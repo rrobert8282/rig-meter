@@ -65,3 +65,13 @@ pub struct ProcessRow {
     /// Private working set, as Task Manager's "Memory" column.
     pub mem_mb: f64,
 }
+
+/// Something that happened: an alert raised or cleared.
+#[derive(Debug, Clone, PartialEq, Insertable, Queryable, Selectable)]
+#[diesel(table_name = super::schema::events)]
+pub struct Event {
+    pub ts: i64,
+    pub kind: String,
+    pub subject: String,
+    pub message: String,
+}

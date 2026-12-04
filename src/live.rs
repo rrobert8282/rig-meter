@@ -26,6 +26,11 @@ impl Live {
         }
     }
 
+    /// The time of the newest reading; 0 before the first.
+    pub fn now(&self) -> i64 {
+        self.now
+    }
+
     pub fn latest(&self, key: &str) -> Option<f64> {
         let &(ts, value) = self.series.get(key)?.back()?;
         (self.now - ts <= STALE_SECONDS).then_some(value)

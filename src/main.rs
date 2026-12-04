@@ -85,7 +85,15 @@ fn main() -> Result<(), slint::PlatformError> {
         top_processes.clone(),
         &config,
     );
-    let dashboard = ui_bridge::start(&window, ui_receiver, config, pages, hardware, top_processes);
+    let dashboard = ui_bridge::start(
+        &window,
+        ui_receiver,
+        config,
+        pages,
+        hardware,
+        top_processes,
+        db_sender.clone(),
+    );
 
     window.set_status(problems.join("\n").into());
     window.run()?;

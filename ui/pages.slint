@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { ComboBox, ScrollView } from "std-widgets.slint";
-import { Bar, Card, ColumnBar, BarRow, DayBar, Fact, FactList, Legend, LineChart, Pill, StackedBars, StatCard, ThermalList, ThermalRow, Tile, TileView, UsageRow, UsageTable } from "widgets.slint";
+import { Alert, AlertBanner, Bar, Card, ColumnBar, BarRow, DayBar, Fact, FactList, Legend, LineChart, Pill, StackedBars, StatCard, ThermalList, ThermalRow, Tile, TileView, UsageRow, UsageTable } from "widgets.slint";
 
 export component OverviewPage inherits VerticalLayout {
     in property <Tile> cpu;
@@ -9,8 +9,13 @@ export component OverviewPage inherits VerticalLayout {
     in property <Tile> storage;
     in property <Tile> network;
     in property <Tile> power;
+    in property <[Alert]> alerts;
 
     spacing: Theme.spacing;
+
+    if root.alerts.length > 0: AlertBanner {
+        alerts: root.alerts;
+    }
 
     HorizontalLayout {
         spacing: Theme.spacing;

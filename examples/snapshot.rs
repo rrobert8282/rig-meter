@@ -82,13 +82,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
         processes: ProcessesPage::new(db::open(":memory:").ok()),
     };
+    // Alerts show at once, so a frame can show them.
+    let mut config = Config::default();
+    config.alerts.hold_seconds = 0;
     let _timer = ui_bridge::start(
         &app,
         received,
-        Config::default(),
+        config,
         pages,
         SharedHardware::default(),
         top,
+        mpsc::channel().0,
     );
     app.show()?;
 
@@ -152,7 +156,7 @@ fn readings(t: i64) -> Vec<Sample> {
             wave(9.0, 18.0, 90.0),
         ));
         batch.push(Sample::new("ping.1.1.1.1.jitter", t, wave(9.0, 1.0, 12.0)));
-        batch.push(Sample::new("ping.1.1.1.1.loss", t, 1.7));
+        batch.push(Sample::new("ping.1.1.1.1.loss", t, 2.5));
     }
     batch
 }

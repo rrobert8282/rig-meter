@@ -159,6 +159,12 @@ impl NetworkPage {
         self.traffic.last().map(|&(_, traffic)| traffic)
     }
 
+    /// The latest speed test, once the history has been read.
+    pub fn last_test(&mut self) -> Option<&SpeedTest> {
+        self.refresh();
+        self.tests.first()
+    }
+
     fn refresh(&mut self) {
         let now = Local::now();
         let ts = now.timestamp();
@@ -283,7 +289,7 @@ impl NetworkPage {
             window.set_network_days(model)
         });
 
-        window.set_network_note(self.note(config).into());
+        window.set_network_note(self.note().into());
     }
 
     fn schedule_text(&self) -> String {
@@ -299,24 +305,11 @@ impl NetworkPage {
         }
     }
 
-    fn note(&self, config: &Config) -> String {
-        let mut notes = Vec::new();
-        let plan = &config.network;
-        if let Some(test) = self.tests.first() {
-            let slow = |measured: Option<f64>, plan: u32| {
-                plan > 0 && measured.is_some_and(|mbit| mbit < f64::from(plan) / 2.0)
-            };
-            if slow(test.down_mbps, plan.plan_down_mbps) || slow(test.up_mbps, plan.plan_up_mbps) {
-                notes.push(format!(
-                    "The last speed test was under half the plan's {} / {} Mbit/s.",
-                    plan.plan_down_mbps, plan.plan_up_mbps
-                ));
-            }
-        }
-        if let Some(error) = &self.error {
-            notes.push(format!("Couldn't read network history: {error}"));
-        }
-        notes.join(" ")
+    fn note(&self) -> String {
+        self.error
+            .as_ref()
+            .map(|error| format!("Couldn't read network history: {error}"))
+            .unwrap_or_default()
     }
 }
 

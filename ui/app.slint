@@ -1,9 +1,9 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow } from "widgets.slint";
+import { Alert, Bar, DayBar, Fact, ThermalRow, Tile, UsageRow } from "widgets.slint";
 import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, ThermalsPage } from "pages.slint";
 
-export { Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
+export { Alert, Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -44,6 +44,9 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <int> current-page: 0;
     callback page-changed();
+    // Active alerts, worst first; shown in the top bar on every page and in full on the Overview.
+    in property <[Alert]> alerts;
+    in property <string> updated;
 
     in property <Tile> cpu-tile;
     in property <Tile> gpu-tile;
@@ -184,11 +187,32 @@ export component AppWindow inherits Window {
             padding: 24px;
             spacing: 16px;
 
-            Text {
-                text: root.pages[root.current-page];
-                color: Theme.text;
-                font-size: 22px;
-                font-weight: 600;
+            HorizontalLayout {
+                spacing: 16px;
+
+                Text {
+                    text: root.pages[root.current-page];
+                    color: Theme.text;
+                    font-size: 22px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    // The Overview lists every alert in its banner.
+                    text: root.alerts.length == 0 || root.current-page == 0 ? "" : root.alerts.length == 1 ? root.alerts[0].message
+                        : root.alerts[0].message + " (+" + (root.alerts.length - 1) + " more)";
+                    color: root.alerts.length > 0 ? Theme.level-color(root.alerts[0].level) : Theme.text-muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.updated;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
             }
 
             if root.current-page == 0: OverviewPage {
@@ -199,6 +223,7 @@ export component AppWindow inherits Window {
                 storage: root.storage-tile;
                 network: root.network-tile;
                 power: root.power-tile;
+                alerts: root.alerts;
             }
 
             if root.current-page == 1: CpuGpuPage {

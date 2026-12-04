@@ -2,20 +2,22 @@
 //! With the `*_page.rs` files, the only code that knows Slint's generated types.
 
 use crate::agents_page::AgentsPage;
+use crate::alerts::{self, Alerts};
 use crate::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
 use crate::config::Config;
+use crate::db::writer::Message;
 use crate::live::{Live, WINDOW};
 use crate::network_page::{self, NetworkPage, Traffic};
 use crate::power_page::PowerPage;
 use crate::processes_page::ProcessesPage;
 use crate::sample::Sample;
 use crate::status::level;
-use crate::ui::{AppWindow, Bar, Fact, ThermalRow, Tile};
+use crate::ui::{Alert, AppWindow, Bar, Fact, ThermalRow, Tile};
 use crate::{chart, format, thermals};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 /// Sidebar entries; their order is the page numbers below and in `ui/app.slint`.
@@ -59,6 +61,9 @@ struct State {
     pages: Pages,
     hardware: SharedHardware,
     top: SharedProcesses,
+    alerts: Alerts,
+    /// Where raised and cleared alerts are stored.
+    events: Sender<Message>,
     ticks: u32,
 }
 
@@ -70,6 +75,7 @@ pub fn start(
     pages: Pages,
     hardware: SharedHardware,
     top: SharedProcesses,
+    events: Sender<Message>,
 ) -> Timer {
     let state = Rc::new(RefCell::new(State {
         live: Live::default(),
@@ -78,6 +84,8 @@ pub fn start(
         pages,
         hardware,
         top,
+        alerts: Alerts::default(),
+        events,
         ticks: 0,
     }));
 
@@ -159,6 +167,9 @@ pub fn start(
         let Some(window) = window.upgrade() else {
             return;
         };
+        if received {
+            check_alerts(&window, state);
+        }
         let on_agents = window.get_current_page() == AGENTS;
         if (on_agents && state.ticks.is_multiple_of(AGENTS_EVERY_TICKS)) || (!on_agents && received)
         {
@@ -166,6 +177,40 @@ pub fn start(
         }
     });
     timer
+}
+
+/// Checks the thresholds against the newest readings, stores what changed and shows the active alerts.
+fn check_alerts(window: &AppWindow, state: &mut State) {
+    let now = state.live.now();
+    let last_test = state.pages.network.last_test().cloned();
+    let breaches = alerts::breaches(&state.live, &state.config, last_test.as_ref());
+    let hold = i64::from(state.config.alerts.hold_seconds);
+    for change in state.alerts.update(now, breaches, hold) {
+        let _ = state
+            .events
+            .send(Message::Event(alerts::event(&change, now)));
+    }
+    let active = state
+        .alerts
+        .active()
+        .into_iter()
+        .map(|breach| Alert {
+            message: breach.message.into(),
+            level: breach.level as i32,
+        })
+        .collect();
+    set_list(window.get_alerts(), active, |model| {
+        window.set_alerts(model)
+    });
+    let updated = chrono::DateTime::from_timestamp(now, 0)
+        .map(|time| {
+            format!(
+                "Updated {}",
+                time.with_timezone(&chrono::Local).format("%H:%M:%S")
+            )
+        })
+        .unwrap_or_default();
+    window.set_updated(updated.into());
 }
 
 /// Only the visible page is built: hidden charts would cost CPU for nothing.

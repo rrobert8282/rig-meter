@@ -1,4 +1,5 @@
 pub mod agents_page;
+pub mod alerts;
 pub mod chart;
 pub mod collectors;
 pub mod config;

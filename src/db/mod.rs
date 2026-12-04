@@ -1,5 +1,6 @@
 //! The SQLite database: one file in WAL mode, migrated every time it's opened.
 
+pub mod events;
 pub mod maintenance;
 pub mod models;
 pub mod network;
