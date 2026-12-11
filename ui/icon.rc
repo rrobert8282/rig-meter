@@ -1,0 +1,2 @@
+// The .exe icon that Explorer, shortcuts and the taskbar show. Made by tools/make_icon.py.
+1 ICON "icon.ico"

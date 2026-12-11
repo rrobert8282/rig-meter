@@ -383,6 +383,7 @@ ui/
   widgets.slint        Card, TileView, LineChart, BarRow, ColumnBar, FactList, Legend, Pill, StatCard, StackedBars,
                        UsageTable
   pages.slint          one component per page
+  icon.png, icon.ico   the window icon and the .exe icon (icon.rc, embedded by build.rs)
 src/
   main.rs              start threads, open the database, show the window
   lib.rs               the modules, so integration tests in tests/ can use them
@@ -425,6 +426,9 @@ src/
     maintenance.rs     rollups and retention
     writer.rs          the writer thread and the 5-second averager
 migrations/            Diesel migrations
+tools/
+  install.sh           build, copy to Windows, desktop and Startup shortcuts
+  make_icon.py         draws ui/icon.png and ui/icon.ico
 tests/                 integration tests, fixtures/ for sample input
 ```
 
@@ -529,8 +533,15 @@ cargo install diesel_cli --no-default-features --features sqlite-bundled   # onc
 cargo build --release   # target/x86_64-pc-windows-gnu/release/rig-meter.exe, a single file
 ```
 
-`#![windows_subsystem = "windows"]` in `main.rs` so no console window opens. Put a shortcut in `shell:startup` to run
-it at login, next to LibreHardwareMonitor's.
+`#![windows_subsystem = "windows"]` in `main.rs` so no console window opens.
+
+To install or update, close the app and run `tools/install.sh`. It builds the release `.exe` and copies it to
+`%LOCALAPPDATA%\Programs\rig-meter`, so it runs without WSL. It also makes shortcuts on the desktop and in the Startup
+folder, so the app runs at login, next to LibreHardwareMonitor.
+
+The icon (a live chart on a dark card, in the default look's colours) is drawn by `tools/make_icon.py` with the Python
+standard library; run it again after changing the design. `build.rs` embeds `ui/icon.ico` in the `.exe` with
+`embed-resource` (mingw's `windres`), and the window uses `ui/icon.png`.
 
 ## Testing
 
