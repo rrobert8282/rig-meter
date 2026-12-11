@@ -8,10 +8,11 @@ use rig_meter::history::History;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
-use rig_meter::ui::AppWindow;
+use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, Pages};
-use slint::winit_030::winit::platform::windows::{Color, WindowAttributesExtWindows};
-use slint::winit_030::winit::window::Theme;
+use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::platform::windows::{Color, WindowExtWindows};
+use slint::winit_030::winit::window::Theme as TitleBarTheme;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -26,6 +27,27 @@ fn main() -> Result<(), slint::PlatformError> {
 
     use_dark_title_bar()?;
     let window = AppWindow::new()?;
+    let theme = window.global::<Theme>();
+    theme.set_terminal(config.ui.terminal);
+    theme.set_scanlines(config.ui.scanlines);
+    window.on_look_changed({
+        let window = window.as_weak();
+        move || {
+            if let Some(window) = window.upgrade() {
+                paint_title_bar(&window);
+                save_look(&window.global::<Theme>());
+            }
+        }
+    });
+    // The title bar can be painted once Windows has made the window.
+    let opened = window.as_weak();
+    let _ = slint::spawn_local(async move {
+        if let Some(window) = opened.upgrade()
+            && window.window().winit_window().await.is_ok()
+        {
+            paint_title_bar(&window);
+        }
+    });
     let pages: Vec<SharedString> = ui_bridge::PAGES.iter().map(|&page| page.into()).collect();
     window.set_pages(ModelRc::new(VecModel::from(pages)));
 
@@ -110,18 +132,41 @@ fn main() -> Result<(), slint::PlatformError> {
     Ok(())
 }
 
-/// Windows draws the title bar, and an accent colour set in Windows overrides dark mode, so paint it directly
-/// (Windows 11) with the sidebar's colours from `ui/theme.slint`.
 fn use_dark_title_bar() -> Result<(), slint::PlatformError> {
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(|attributes| {
-            attributes
-                .with_theme(Some(Theme::Dark))
-                .with_title_background_color(Some(Color::from_rgb(0x16, 0x1b, 0x22)))
-                .with_title_text_color(Color::from_rgb(0xe6, 0xed, 0xf3))
-                .with_border_color(Some(Color::from_rgb(0x2a, 0x33, 0x40)))
+            attributes.with_theme(Some(TitleBarTheme::Dark))
         })
         .select()
+}
+
+/// Windows draws the title bar, and an accent colour set in Windows overrides dark mode, so paint it directly
+/// (Windows 11) with the sidebar's colours from `ui/theme.slint`.
+fn paint_title_bar(window: &AppWindow) {
+    let theme = window.global::<Theme>();
+    let rgb = |color: slint::Color| Color::from_rgb(color.red(), color.green(), color.blue());
+    let (background, text, border) = (
+        rgb(theme.get_surface()),
+        rgb(theme.get_text()),
+        rgb(theme.get_border()),
+    );
+    window.window().with_winit_window(|window| {
+        window.set_title_background_color(Some(background));
+        window.set_title_text_color(text);
+        window.set_border_color(Some(border));
+    });
+}
+
+/// Keeps the look for the next start. A config file that didn't load is left as the user wrote it.
+fn save_look(theme: &Theme) {
+    let Some(path) = config::default_path() else {
+        return;
+    };
+    if let Ok(mut config) = config::load_or_create(&path) {
+        config.ui.terminal = theme.get_terminal();
+        config.ui.scanlines = theme.get_scanlines();
+        let _ = config::save(&path, &config);
+    }
 }
 
 fn load_config() -> Result<Config, String> {

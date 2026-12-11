@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Alert, Bar, DayBar, Fact, Pill, ThermalRow, Tile, UsageRow } from "widgets.slint";
 import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, ThermalsPage } from "pages.slint";
 
-export { Alert, Bar, DayBar, Fact, ThermalRow, Tile, UsageRow }
+export { Alert, Bar, DayBar, Fact, Theme, ThermalRow, Tile, UsageRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -12,14 +12,15 @@ component NavItem inherits Rectangle {
 
     height: 36px;
     border-radius: Theme.radius;
-    background: selected ? Theme.surface-raised : touch.has-hover ? Theme.surface-raised.transparentize(50%) : transparent;
+    // Inverted on the terminal, like a cursor line.
+    background: selected ? (Theme.terminal ? Theme.accent : Theme.surface-raised) : touch.has-hover ? Theme.surface-raised.transparentize(50%) : transparent;
 
     Rectangle {
         x: 0;
         y: (parent.height - self.height) / 2;
         width: 3px;
         height: 16px;
-        border-radius: 1.5px;
+        border-radius: Theme.pill(self.width);
         background: selected ? Theme.accent : transparent;
     }
 
@@ -27,8 +28,8 @@ component NavItem inherits Rectangle {
         x: 14px;
         width: parent.width - self.x;
         height: parent.height;
-        text: label;
-        color: selected ? Theme.text : Theme.text-muted;
+        text: Theme.terminal ? (selected ? "> " : "  ") + label.to-uppercase() : label;
+        color: !selected ? Theme.text-muted : Theme.terminal ? Theme.background : Theme.text;
         vertical-alignment: center;
     }
 
@@ -44,6 +45,8 @@ export component AppWindow inherits Window {
     in property <string> status;
     in-out property <int> current-page: 0;
     callback page-changed();
+    // The terminal look or its scanlines were switched, in Theme.
+    callback look-changed();
     // Active alerts, worst first; shown in the top bar on every page and in full on the Overview.
     in property <[Alert]> alerts;
     in property <string> updated;
@@ -142,6 +145,7 @@ export component AppWindow inherits Window {
     min-height: 600px;
     background: Theme.background;
     default-font-size: Theme.font-size;
+    default-font-family: Theme.font;
 
     // The standard widgets (project picker, table scroll bar) follow this, not Windows' app theme.
     init => {
@@ -159,7 +163,7 @@ export component AppWindow inherits Window {
 
                 Text {
                     height: 44px;
-                    text: "rig-meter";
+                    text: Theme.caption("rig-meter");
                     color: Theme.text;
                     font-size: 16px;
                     font-weight: 600;
@@ -176,6 +180,29 @@ export component AppWindow inherits Window {
                 }
 
                 Rectangle { }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+
+                    Pill {
+                        text: "Terminal";
+                        selected: Theme.terminal;
+                        clicked => {
+                            Theme.terminal = !Theme.terminal;
+                            root.look-changed();
+                        }
+                    }
+
+                    if Theme.terminal: Pill {
+                        text: "Scanlines";
+                        selected: Theme.scanlines;
+                        clicked => {
+                            Theme.scanlines = !Theme.scanlines;
+                            root.look-changed();
+                        }
+                    }
+                }
 
                 Text {
                     text: root.status;
@@ -202,7 +229,7 @@ export component AppWindow inherits Window {
                 spacing: 16px;
 
                 Text {
-                    text: root.pages[root.current-page];
+                    text: Theme.caption(root.pages[root.current-page]);
                     color: Theme.text;
                     font-size: 22px;
                     font-weight: 600;
@@ -365,6 +392,15 @@ export component AppWindow inherits Window {
                     root.processes-now();
                 }
             }
+        }
+    }
+
+    // One dark line every third row of pixels.
+    if Theme.terminal && Theme.scanlines: Rectangle {
+        for row in floor(self.height / 3px): Rectangle {
+            y: row * 3px + 2px;
+            height: 1px;
+            background: #00000048;
         }
     }
 }

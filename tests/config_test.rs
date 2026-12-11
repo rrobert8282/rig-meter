@@ -126,3 +126,20 @@ fn test_default_path() {
     let path = path.unwrap();
     assert!(path.ends_with(Path::new("rig-meter").join("config.toml")));
 }
+
+#[test]
+fn test_ui_section() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let config_path = temp_dir.path().join("config.toml");
+    // A config from before the look switch starts with the default look.
+    fs::write(&config_path, "[power]\nbaseline_watts = 55.0\n").unwrap();
+    let mut config = config::load_or_create(&config_path).unwrap();
+    assert!(!config.ui.terminal && !config.ui.scanlines);
+
+    // Saving the look keeps the rest of the file's settings.
+    config.ui.terminal = true;
+    config::save(&config_path, &config).unwrap();
+    let saved = config::load_or_create(&config_path).unwrap();
+    assert!(saved.ui.terminal && !saved.ui.scanlines);
+    assert_eq!(saved.power.baseline_watts, 55.0);
+}

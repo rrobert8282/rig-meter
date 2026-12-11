@@ -237,8 +237,15 @@ pixel-exact. Slint's royalty-free license covers a personal desktop app.
 Slint only redraws what changed, so the CPU renderer costs less than keeping an OpenGL context alive. With phase 2's
 live pages (every collector running, charts redrawn each second) the app uses about 0.6 % of one core and 34 MB.
 
-**Title bar:** set at window creation through winit's window attributes (dark theme plus explicit caption colours),
-because Windows' "accent colour on title bars" setting otherwise paints it blue.
+**Title bar:** dark theme at window creation, then caption, text and border colours painted from the `Theme` once
+the window exists and again whenever the look changes, because Windows' "accent colour on title bars" setting
+otherwise paints it blue.
+
+**What a second costs** (`examples/bench.rs`, release build, 1280 × 800, the app's own update plus the repaint of
+what changed): 0.1 to 0.5 ms on the Thermals, Processes and Agents pages, 2.5 to 6 ms on the pages with
+full-width live charts. It's about the same in all three looks; the scanlines add well under a millisecond. Chart
+paths are built and parsed again every second, so they hold whole numbers only (a 1000-high viewbox), written
+without `format!`.
 
 Why not the others: **egui** (the previous plan) is fast but looks like a tool, not a product; **Tauri** gives the
 most styling freedom but brings a webview and a JS front end; **iced** is close to Slint but has fewer ready widgets
@@ -269,6 +276,11 @@ They reload once a new slot has passed. Values printed as text (tiles, facts) an
 ### Style
 
 - Colours live in one Slint `global Theme`, so changing the look means editing one file.
+- Two looks, switched at the bottom of the sidebar and kept in the config's `[ui]` section:
+  - **Default**: the colours below, rounded corners, the system font.
+  - **Terminal**: amber on near-black, square corners, Consolas (on every Windows, no font file to ship), upper-case
+    titles, the selected page highlighted like a cursor line. Optional **scanlines** put a faint dark line over every
+    third row of pixels.
 - Background `#0D1117`, surfaces `#161B22` / `#1F2630`, borders `#2A3340`, text `#E6EDF3`, muted text `#8B98A5`.
 - One accent per area, the same on every page: CPU `#4F8CFF`, GPU `#A970FF`, memory `#2BC4A8`, storage `#5FB3C8`,
   network `#3FCF8E`, power `#F5A524`. Warning `#F5A524`, critical `#F7555B`.
@@ -497,6 +509,10 @@ temp_c = 90
 disk_free_pct = 10
 packet_loss_pct = 2
 hold_seconds = 30
+
+[ui]
+terminal = false           # switched in the sidebar, saved here
+scanlines = false
 ```
 
 A missing source isn't an error: its tiles show "not found" or "not running" with the reason, and the rest works.
@@ -547,8 +563,11 @@ it at login, next to LibreHardwareMonitor's.
 - The UI itself isn't unit-tested; keep logic out of `ui_bridge.rs` and the `.slint` files so it doesn't need to be.
 - To look at a page without a screen, `examples/snapshot.rs` renders it offscreen (Slint's software renderer) with
   made-up readings and writes three frames, a second apart, as BMP files:
-  `cargo run --example snapshot -- <page number> <width> <height> <Windows output folder> [start second]`. Comparing
-  frames shows layouts that move as values change.
+  `cargo run --example snapshot -- <page number> <width> <height> <Windows output folder> [start second] [look]`,
+  where the look is `default`, `terminal` or `scanlines`. Comparing frames shows layouts that move as values change.
+- `examples/bench.rs` times each page the same way: opening it, then a minute of one-second ticks:
+  `cargo run --release --example bench -- [look] [width] [height] [ticks]`. Both examples share the offscreen
+  window and the made-up readings in `examples/common/`.
 
 ## Out of scope (for now)
 

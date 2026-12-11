@@ -28,6 +28,28 @@ export struct Fact {
     value: string,
 }
 
+// Bright ticks on a frame's four corners, on the terminal.
+component Corners {
+    for corner in [{ right: false, bottom: false }, { right: true, bottom: false }, { right: false, bottom: true }, { right: true, bottom: true }]: Rectangle {
+        x: corner.right ? parent.width - self.width : 0;
+        y: corner.bottom ? parent.height - self.height : 0;
+        width: 8px;
+        height: 8px;
+
+        Rectangle {
+            y: corner.bottom ? parent.height - self.height : 0;
+            height: 1px;
+            background: Theme.text-muted;
+        }
+
+        Rectangle {
+            x: corner.right ? parent.width - self.width : 0;
+            width: 1px;
+            background: Theme.text-muted;
+        }
+    }
+}
+
 export component Card inherits Rectangle {
     in property <string> title;
 
@@ -46,7 +68,7 @@ export component Card inherits Rectangle {
         spacing: 12px;
 
         if root.title != "": Text {
-            text: root.title;
+            text: Theme.caption(root.title);
             color: Theme.text-muted;
             font-size: 12px;
             font-weight: 600;
@@ -54,9 +76,14 @@ export component Card inherits Rectangle {
 
         @children
     }
+
+    if Theme.terminal: Corners {
+        width: 100%;
+        height: 100%;
+    }
 }
 
-// Paths come from Rust (src/chart.rs) in a 600 × 100 viewbox: one point per second for 10 minutes.
+// Paths come from Rust (src/chart.rs) in a 600 × 1000 viewbox: one point per second for 10 minutes.
 export component LineChart inherits Rectangle {
     in property <string> line;
     in property <string> area;
@@ -78,17 +105,18 @@ export component LineChart inherits Rectangle {
         commands: root.marks;
         fill: root.marks-color;
         viewbox-width: 599;
-        viewbox-height: 100;
+        viewbox-height: 1000;
         fit: fill;
     }
 
+    // Every path costs a mask the size of the chart on each repaint: the terminal draws traces only.
     Path {
         width: 100%;
         height: 100%;
-        commands: root.area;
+        commands: Theme.terminal ? "" : root.area;
         fill: root.accent.transparentize(85%);
         viewbox-width: 599;
-        viewbox-height: 100;
+        viewbox-height: 1000;
         fit: fill;
     }
 
@@ -99,7 +127,7 @@ export component LineChart inherits Rectangle {
         stroke: root.accent2;
         stroke-width: 1.5px;
         viewbox-width: 599;
-        viewbox-height: 100;
+        viewbox-height: 1000;
         fit: fill;
     }
 
@@ -110,7 +138,7 @@ export component LineChart inherits Rectangle {
         stroke: root.accent3;
         stroke-width: 1.5px;
         viewbox-width: 599;
-        viewbox-height: 100;
+        viewbox-height: 1000;
         fit: fill;
     }
 
@@ -121,7 +149,7 @@ export component LineChart inherits Rectangle {
         stroke: root.accent;
         stroke-width: 1.5px;
         viewbox-width: 599;
-        viewbox-height: 100;
+        viewbox-height: 1000;
         fit: fill;
     }
 }
@@ -131,7 +159,7 @@ component StatusDot inherits Rectangle {
 
     width: 8px;
     height: 8px;
-    border-radius: 4px;
+    border-radius: Theme.pill(self.height);
     background: Theme.level-color(level);
 }
 
@@ -141,7 +169,7 @@ export component TileView inherits Card {
 
     HorizontalLayout {
         Text {
-            text: root.tile.title;
+            text: Theme.caption(root.tile.title);
             overflow: elide;
             color: Theme.text-muted;
             font-size: 12px;
@@ -203,14 +231,14 @@ export component BarRow inherits VerticalLayout {
 
     Rectangle {
         height: 6px;
-        border-radius: 3px;
+        border-radius: Theme.pill(self.height);
         background: Theme.surface-raised;
 
         Rectangle {
             x: 0;
             width: parent.width * root.bar.fraction;
             height: parent.height;
-            border-radius: 3px;
+            border-radius: Theme.pill(self.height);
             background: root.bar.level > 0 ? Theme.level-color(root.bar.level) : root.accent;
         }
     }
@@ -226,14 +254,14 @@ export component ColumnBar inherits VerticalLayout {
     Rectangle {
         min-height: 80px;
         vertical-stretch: 1;
-        border-radius: 4px;
+        border-radius: Theme.radius-small;
         background: Theme.surface-raised;
 
         Rectangle {
             y: parent.height - self.height;
             width: parent.width;
             height: parent.height * root.bar.fraction;
-            border-radius: 4px;
+            border-radius: Theme.radius-small;
             background: root.accent;
         }
     }
@@ -283,22 +311,22 @@ export component Legend inherits HorizontalLayout {
     }
 
     Text {
-        text: root.label;
+        text: Theme.caption(root.label);
         color: Theme.text-muted;
         font-size: 12px;
     }
 }
 
-// A rounded toggle button, for range pickers and switches.
+// A rounded toggle button, for range pickers and switches; square and amber when selected on the terminal.
 export component Pill inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked;
 
     height: 30px;
-    border-radius: 15px;
+    border-radius: Theme.pill(self.height);
     border-width: 1px;
-    border-color: selected ? Theme.border : transparent;
+    border-color: !selected ? transparent : Theme.terminal ? Theme.accent : Theme.border;
     background: selected ? Theme.surface-raised : touch.has-hover ? Theme.surface-raised.transparentize(50%) : transparent;
 
     HorizontalLayout {
@@ -306,8 +334,8 @@ export component Pill inherits Rectangle {
         padding-right: 14px;
 
         Text {
-            text: root.text;
-            color: root.selected ? Theme.text : Theme.text-muted;
+            text: Theme.caption(root.text);
+            color: !root.selected ? Theme.text-muted : Theme.terminal ? Theme.accent : Theme.text;
             vertical-alignment: center;
         }
     }
@@ -329,7 +357,7 @@ export component StatCard inherits Card {
 
         Rectangle {
             width: 3px;
-            border-radius: 1.5px;
+            border-radius: Theme.pill(self.width);
             background: root.accent;
         }
 
@@ -337,7 +365,7 @@ export component StatCard inherits Card {
             spacing: 4px;
 
             Text {
-                text: root.tile.title;
+                text: Theme.caption(root.tile.title);
                 overflow: elide;
                 color: Theme.text-muted;
                 font-size: 12px;
@@ -381,7 +409,7 @@ export component StackedBars inherits HorizontalLayout {
 
         Rectangle {
             vertical-stretch: 1;
-            border-radius: 2px;
+            border-radius: Theme.radius-small / 2;
             background: Theme.surface-raised.transparentize(60%);
 
             Rectangle {
@@ -466,7 +494,7 @@ export component UsageTable inherits VerticalLayout {
                 x: 0;
                 width: parent.width - 10px;
                 height: parent.height;
-                text: title + (i == root.sort-column ? (root.sort-ascending ? "  ↑" : "  ↓") : "");
+                text: Theme.caption(title) + (i == root.sort-column ? (root.sort-ascending ? "  ↑" : "  ↓") : "");
                 color: i == root.sort-column ? Theme.text : Theme.text-muted;
                 font-size: 12px;
                 font-weight: 600;
@@ -538,7 +566,7 @@ export component ThermalList inherits VerticalLayout {
             horizontal-stretch: 3;
             min-width: 0;
             preferred-width: 0;
-            text: row.label;
+            text: row.header ? Theme.caption(row.label) : row.label;
             color: row.header ? Theme.text : Theme.text-muted;
             font-weight: row.header ? 600 : 400;
             vertical-alignment: row.header ? bottom : center;
@@ -600,7 +628,7 @@ export component AlertBanner inherits Rectangle {
                 Rectangle {
                     width: 8px;
                     height: 8px;
-                    border-radius: 4px;
+                    border-radius: Theme.radius-small;
                     background: Theme.level-color(alert.level);
                 }
             }

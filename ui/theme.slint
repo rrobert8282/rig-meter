@@ -1,32 +1,51 @@
 // The whole look lives here: change colours and spacing in one place.
+// Two looks: the default, and `terminal` (amber on black, square corners, a monospace font), picked in the sidebar.
 export global Theme {
-    out property <color> background: #0d1117;
-    out property <color> surface: #161b22;
-    out property <color> surface-raised: #1f2630;
-    out property <color> border: #2a3340;
-    out property <color> text: #e6edf3;
-    out property <color> text-muted: #8b98a5;
-    out property <color> accent: #4f8cff;
+    in-out property <bool> terminal;
+    // Faint horizontal lines over the window, like an old screen; only with `terminal`.
+    in-out property <bool> scanlines;
 
-    out property <color> cpu: #4f8cff;
-    out property <color> gpu: #a970ff;
-    out property <color> memory: #2bc4a8;
-    out property <color> storage: #5fb3c8;
-    out property <color> network: #3fcf8e;
-    out property <color> power: #f5a524;
-    out property <color> ok: #3fcf8e;
-    out property <color> warning: #f5a524;
-    out property <color> critical: #f7555b;
+    out property <color> background: terminal ? #050606 : #0d1117;
+    out property <color> surface: terminal ? #0b0d0d : #161b22;
+    out property <color> surface-raised: terminal ? #171b1a : #1f2630;
+    out property <color> border: terminal ? #2b3431 : #2a3340;
+    out property <color> text: terminal ? #d9e2dc : #e6edf3;
+    out property <color> text-muted: terminal ? #6e7f79 : #8b98a5;
+    out property <color> accent: terminal ? #f2a541 : #4f8cff;
+
+    out property <color> cpu: terminal ? #f2a541 : #4f8cff;
+    out property <color> gpu: terminal ? #4dd0e1 : #a970ff;
+    out property <color> memory: terminal ? #8bd450 : #2bc4a8;
+    out property <color> storage: terminal ? #7a9cc6 : #5fb3c8;
+    out property <color> network: terminal ? #5fd7a7 : #3fcf8e;
+    out property <color> power: terminal ? #ff7b39 : #f5a524;
+    out property <color> ok: terminal ? #8bd450 : #3fcf8e;
+    out property <color> warning: terminal ? #f2a541 : #f5a524;
+    out property <color> critical: terminal ? #ff4d4d : #f7555b;
     out property <color> claude: #e07a5f;
     out property <color> qwen: #e46fb4;
     out property <color> opencode: #6cc4e8;
 
-    out property <length> radius: 8px;
+    // Square corners cost the renderer nothing; round ones are drawn edge pixel by edge pixel.
+    out property <length> radius: terminal ? 0 : 8px;
+    out property <length> radius-small: terminal ? 0 : 4px;
     out property <length> spacing: 12px;
     out property <length> font-size: 13px;
+    // Consolas ships with every Windows since Vista: no font file to carry. Empty is the system font.
+    out property <string> font: terminal ? "Consolas" : "";
 
     // Status levels as Rust sends them: 0 ok, 1 warning, 2 critical.
     public pure function level-color(level: int) -> color {
         return level == 2 ? critical : level == 1 ? warning : ok;
+    }
+
+    // Titles and labels: upper case on the terminal.
+    public pure function caption(text: string) -> string {
+        return terminal ? text.to-uppercase() : text;
+    }
+
+    // Fully rounded ends for bars and pills.
+    public pure function pill(height: length) -> length {
+        return terminal ? 0 : height / 2;
     }
 }

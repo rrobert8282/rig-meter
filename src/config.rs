@@ -14,6 +14,7 @@ pub struct Config {
     pub network: Network,
     pub power: Power,
     pub alerts: Alerts,
+    pub ui: Ui,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,6 +112,14 @@ impl Default for Alerts {
     }
 }
 
+/// The look, switched in the sidebar.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ui {
+    pub terminal: bool,
+    pub scanlines: bool,
+}
+
 /// `%APPDATA%\rig-meter`: the config file and the database.
 pub fn data_dir() -> Option<PathBuf> {
     dirs::config_dir().map(|dir| dir.join("rig-meter"))
@@ -126,16 +135,15 @@ pub fn load_or_create(path: &Path) -> Result<Config, String> {
     match fs::read_to_string(path) {
         Ok(text) => toml::from_str(&text).map_err(|err| describe(path, err)),
         Err(err) if err.kind() == ErrorKind::NotFound => {
-            write_default(path)?;
+            save(path, &Config::default())?;
             Ok(Config::default())
         }
         Err(err) => Err(describe(path, err)),
     }
 }
 
-fn write_default(path: &Path) -> Result<(), String> {
-    let text =
-        toml::to_string_pretty(&Config::default()).expect("the default config always serializes");
+pub fn save(path: &Path, config: &Config) -> Result<(), String> {
+    let text = toml::to_string_pretty(config).expect("a config always serializes");
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|err| describe(dir, err))?;
     }

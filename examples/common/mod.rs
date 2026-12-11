@@ -1,0 +1,179 @@
+//! What the snapshot and bench examples share: an offscreen window on a clock they move by hand, and made-up
+//! readings that change every second.
+
+use rig_meter::agents_page::AgentsPage;
+use rig_meter::collectors::{SharedHardware, SharedProcesses, speedtest};
+use rig_meter::config::Config;
+use rig_meter::db;
+use rig_meter::db::models::ProcessRow;
+use rig_meter::history::History;
+use rig_meter::network_page::NetworkPage;
+use rig_meter::power_page::PowerPage;
+use rig_meter::processes_page::ProcessesPage;
+use rig_meter::sample::Sample;
+use rig_meter::ui::{AppWindow, Theme};
+use rig_meter::ui_bridge::{self, PAGES, Pages};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, Timer, VecModel};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Sender};
+use std::time::Duration;
+
+struct Offscreen {
+    window: Rc<MinimalSoftwareWindow>,
+    clock: Rc<Cell<Duration>>,
+}
+
+impl Platform for Offscreen {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.clock.get()
+    }
+}
+
+pub struct Rig {
+    pub app: AppWindow,
+    pub window: Rc<MinimalSoftwareWindow>,
+    samples: Sender<Vec<Sample>>,
+    clock: Rc<Cell<Duration>>,
+    second: i64,
+    _timer: Timer,
+}
+
+impl Rig {
+    /// The app on `page`, with ten minutes of history from `start` (seconds into the made-up waves).
+    pub fn new(page: i32, width: u32, height: u32, start: i64, buffer: RepaintBufferType) -> Self {
+        let window = MinimalSoftwareWindow::new(buffer);
+        window.set_size(PhysicalSize::new(width, height));
+        let clock = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(Offscreen {
+            window: window.clone(),
+            clock: clock.clone(),
+        }))
+        .expect("the platform is set once");
+
+        let app = AppWindow::new().expect("the window builds");
+        let names: Vec<SharedString> = PAGES.iter().map(|&name| name.into()).collect();
+        app.set_pages(ModelRc::new(VecModel::from(names)));
+        app.set_current_page(page);
+        let top = SharedProcesses::default();
+        *top.lock().unwrap() = processes();
+        let (samples, received) = mpsc::channel();
+        let (db_sender, _) = mpsc::channel();
+        let pages = Pages {
+            agents: AgentsPage::new(db::open(":memory:").ok(), Default::default()),
+            power: PowerPage::new(db::open(":memory:").ok()),
+            network: NetworkPage::new(
+                db::open(":memory:").ok(),
+                speedtest::spawn(0, None, db_sender),
+            ),
+            processes: ProcessesPage::new(db::open(":memory:").ok()),
+            history: History::new(db::open(":memory:").ok()),
+        };
+        // Alerts show at once, so a frame can show them.
+        let mut config = Config::default();
+        config.alerts.hold_seconds = 0;
+        let timer = ui_bridge::start(
+            &app,
+            received,
+            config,
+            pages,
+            SharedHardware::default(),
+            top,
+            mpsc::channel().0,
+        );
+        app.show().expect("the window shows");
+        for t in start..start + 600 {
+            samples.send(readings(t)).unwrap();
+        }
+        Self {
+            app,
+            window,
+            samples,
+            clock,
+            second: start + 600,
+            _timer: timer,
+        }
+    }
+
+    /// One new reading and one second on the clock: the app's tick runs.
+    pub fn tick(&mut self) {
+        self.samples.send(readings(self.second)).unwrap();
+        self.second += 1;
+        self.clock.set(self.clock.get() + Duration::from_secs(1));
+        slint::platform::update_timers_and_animations();
+    }
+
+    /// `default`, `terminal`, or `scanlines` (the terminal with its scanlines).
+    pub fn set_look(&self, look: &str) {
+        let theme = self.app.global::<Theme>();
+        theme.set_terminal(look != "default");
+        theme.set_scanlines(look == "scanlines");
+    }
+}
+
+/// Readings that change every second, so values (and their text widths) move like the real ones.
+fn readings(t: i64) -> Vec<Sample> {
+    let wave = |period: f64, low: f64, high: f64| {
+        low + (high - low) * (0.5 + 0.5 * (t as f64 / period).sin())
+    };
+    let mut batch = vec![
+        Sample::new("cpu.total.load", t, wave(30.0, 3.0, 95.0)),
+        Sample::new("cpu.package.temp", t, wave(50.0, 40.0, 88.0)),
+        Sample::new("cpu.package.power", t, wave(7.0, 9.0, 142.0)),
+        Sample::new("cpu.clock", t, wave(20.0, 2900.0, 5400.0)),
+        Sample::new("gpu.load", t, wave(40.0, 0.0, 100.0)),
+        Sample::new("gpu.temp", t, wave(60.0, 35.0, 80.0)),
+        Sample::new("gpu.power", t, wave(11.0, 8.0, 310.0)),
+        Sample::new("memory.total", t, 32_768.0),
+        Sample::new("memory.used", t, wave(90.0, 9_000.0, 24_000.0)),
+        Sample::new("net.Ethernet.down", t, wave(13.0, 0.01, 480.0)),
+        Sample::new("net.Ethernet.up", t, wave(17.0, 0.01, 40.0)),
+        Sample::new("drive.C:.used_pct", t, 71.0),
+        Sample::new("drive.C:.free_gb", t, 270.0),
+        Sample::new("drive.C:.total_gb", t, 930.0),
+    ];
+    let system = 40.0 + batch[2].value + batch[6].value;
+    batch.push(Sample::new("power.system", t, system));
+    for core in 0..16 {
+        batch.push(Sample::new(
+            format!("cpu.core{core}.load"),
+            t,
+            wave(10.0 + core as f64, 0.0, 100.0),
+        ));
+    }
+    if t % 5 == 0 {
+        batch.push(Sample::new("ping.gateway.latency", t, wave(9.0, 0.4, 3.0)));
+        batch.push(Sample::new("ping.gateway.loss", t, 0.0));
+        batch.push(Sample::new(
+            "ping.1.1.1.1.latency",
+            t,
+            wave(9.0, 18.0, 90.0),
+        ));
+        batch.push(Sample::new("ping.1.1.1.1.jitter", t, wave(9.0, 1.0, 12.0)));
+        batch.push(Sample::new("ping.1.1.1.1.loss", t, 2.5));
+    }
+    batch
+}
+
+fn processes() -> Vec<ProcessRow> {
+    let row = |name: &str, count: i32, cpu_pct: f64, mem_mb: f64| ProcessRow {
+        ts: 0,
+        name: name.into(),
+        count,
+        cpu_pct,
+        mem_mb,
+    };
+    vec![
+        row("chrome", 31, 12.5, 4_200.0),
+        row("VmmemWSL", 1, 8.0, 9_800.0),
+        row("Code", 9, 3.1, 1_900.0),
+        row("rig-meter", 1, 0.6, 45.0),
+        row("System", 1, 0.4, 0.2),
+    ]
+}

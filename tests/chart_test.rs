@@ -4,16 +4,16 @@ fn test_chart_line_path() {
 
     assert_eq!(
         line_path(&[0.0, 50.0, 100.0], 3, 100.0),
-        "M0 100.0 L1 50.0 L2 0.0"
+        "M0 1000 L1 500 L2 0"
     );
     assert_eq!(
         line_path(&[0.0, 50.0, 100.0], 5, 100.0),
-        "M2 100.0 L3 50.0 L4 0.0"
+        "M2 1000 L3 500 L4 0"
     );
     assert_eq!(line_path(&[], 5, 100.0), "");
-    assert_eq!(line_path(&[150.0, -10.0], 2, 100.0), "M0 0.0 L1 100.0");
-    assert_eq!(line_path(&[1.0, 2.0, 3.0, 4.0], 2, 4.0), "M0 25.0 L1 0.0");
-    assert_eq!(line_path(&[5.0], 1, 0.0), "M0 100.0");
+    assert_eq!(line_path(&[150.0, -10.0], 2, 100.0), "M0 0 L1 1000");
+    assert_eq!(line_path(&[1.0, 2.0, 3.0, 4.0], 2, 4.0), "M0 250 L1 0");
+    assert_eq!(line_path(&[5.0], 1, 0.0), "M0 1000");
 }
 
 #[test]
@@ -22,16 +22,16 @@ fn test_chart_area_path() {
 
     assert_eq!(
         area_path(&[0.0, 100.0], 2, 100.0),
-        "M0 100.0 L1 0.0 L1 100 L0 100 Z"
+        "M0 1000 L1 0 L1 1000 L0 1000 Z"
     );
     assert_eq!(
         area_path(&[50.0], 4, 100.0),
-        "M2 50.0 L3 50.0 L3 100 L2 100 Z"
+        "M2 500 L3 500 L3 1000 L2 1000 Z"
     );
     assert_eq!(area_path(&[], 4, 100.0), "");
     assert_eq!(
         area_path(&[1.0, 2.0, 3.0, 4.0], 2, 4.0),
-        "M0 25.0 L1 0.0 L1 100 L0 100 Z"
+        "M0 250 L1 0 L1 1000 L0 1000 Z"
     );
 }
 
@@ -124,13 +124,13 @@ fn test_chart_spaced_line_path() {
     // Newest on the right edge, each value `step` slots from the next.
     assert_eq!(
         spaced_line_path(&[0.0, 100.0], 5, 600, 100.0),
-        "M594 100.0 L599 0.0"
+        "M594 1000 L599 0"
     );
     // 600 slots hold 120 values 5 apart; older ones are dropped.
     let values = vec![50.0; 200];
     let path = spaced_line_path(&values, 5, 600, 100.0);
     assert_eq!(path.matches(['M', 'L']).count(), 120);
-    assert!(path.starts_with("M4 50.0"));
+    assert!(path.starts_with("M4 500"));
     assert_eq!(spaced_line_path(&[], 5, 600, 100.0), "");
 }
 
@@ -140,16 +140,13 @@ fn test_chart_gaps_break_lines_and_areas() {
 
     let values = [10.0, f64::NAN, f64::NAN, 30.0, 40.0];
     // The lone first point becomes a dash, so it shows.
-    assert_eq!(
-        line_path(&values, 5, 100.0),
-        "M0 90.0 L1 90.0 M3 70.0 L4 60.0"
-    );
+    assert_eq!(line_path(&values, 5, 100.0), "M0 900 L1 900 M3 700 L4 600");
     assert_eq!(
         area_path(&values, 5, 100.0),
-        "M0 90.0 L1 90.0 L1 100 L0 100 Z M3 70.0 L4 60.0 L4 100 L3 100 Z"
+        "M0 900 L1 900 L1 1000 L0 1000 Z M3 700 L4 600 L4 1000 L3 1000 Z"
     );
     // At the right edge it reaches left.
-    assert_eq!(line_path(&[f64::NAN, 50.0], 2, 100.0), "M0 50.0 L1 50.0");
+    assert_eq!(line_path(&[f64::NAN, 50.0], 2, 100.0), "M0 500 L1 500");
     assert_eq!(line_path(&[f64::NAN; 3], 3, 100.0), "");
     assert_eq!(area_path(&[f64::NAN; 3], 3, 100.0), "");
 }
@@ -177,5 +174,5 @@ fn test_chart_resample() {
 fn test_chart_marker_path() {
     use rig_meter::chart::marker_path;
 
-    assert_eq!(marker_path(10), "M10 0 L13 0 L13 100 L10 100 Z");
+    assert_eq!(marker_path(10), "M10 0 L13 0 L13 1000 L10 1000 Z");
 }

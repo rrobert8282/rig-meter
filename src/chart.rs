@@ -1,7 +1,11 @@
-//! SVG path strings for Slint's `Path` element. Charts use a `slots` × 100 viewbox, newest value on the right.
+//! SVG path strings for Slint's `Path` element. Charts use a `slots` × `HEIGHT` viewbox, newest value on the right.
 //! A `NaN` value is a gap (no data, e.g. the PC was off): lines break there and areas are drawn in pieces.
+//! Paths are built every second and Slint parses them on every repaint, so they hold whole numbers only.
 
 use std::fmt::Write;
+
+/// Steps of 0.1 % of a chart's height. `ui/widgets.slint` uses the same viewbox.
+pub const HEIGHT: u32 = 1000;
 
 pub fn line_path(values: &[f64], slots: usize, max: f64) -> String {
     spaced_line_path(values, 1, slots, max)
@@ -11,13 +15,7 @@ pub fn line_path(values: &[f64], slots: usize, max: f64) -> String {
 pub fn spaced_line_path(values: &[f64], step: usize, slots: usize, max: f64) -> String {
     let mut path = String::new();
     for run in runs(values, step, slots) {
-        for (i, &(x, value)) in run.iter().enumerate() {
-            if !path.is_empty() {
-                path.push(' ');
-            }
-            let command = if i == 0 { 'M' } else { 'L' };
-            let _ = write!(path, "{command}{x} {:.1}", y(value, max));
-        }
+        push_run(&mut path, &run, max);
     }
     path
 }
@@ -26,17 +24,39 @@ pub fn spaced_line_path(values: &[f64], step: usize, slots: usize, max: f64) -> 
 pub fn area_path(values: &[f64], slots: usize, max: f64) -> String {
     let mut path = String::new();
     for run in runs(values, 1, slots) {
+        push_run(&mut path, &run, max);
         let (first_x, last_x) = (run[0].0, run[run.len() - 1].0);
-        for (i, &(x, value)) in run.iter().enumerate() {
-            if !path.is_empty() {
-                path.push(' ');
-            }
-            let command = if i == 0 { 'M' } else { 'L' };
-            let _ = write!(path, "{command}{x} {:.1}", y(value, max));
-        }
-        let _ = write!(path, " L{last_x} 100 L{first_x} 100 Z");
+        let _ = write!(path, " L{last_x} {HEIGHT} L{first_x} {HEIGHT} Z");
     }
     path
+}
+
+fn push_run(path: &mut String, run: &[(usize, f64)], max: f64) {
+    path.reserve(run.len() * 9);
+    for (i, &(x, value)) in run.iter().enumerate() {
+        if !path.is_empty() {
+            path.push(' ');
+        }
+        path.push(if i == 0 { 'M' } else { 'L' });
+        push_number(path, x as u32);
+        path.push(' ');
+        push_number(path, y(value, max));
+    }
+}
+
+/// `write!` without the formatting machinery, for the ~1,200 numbers of a chart: half the time.
+fn push_number(path: &mut String, mut number: u32) {
+    let mut digits = [0u8; 10];
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = b'0' + (number % 10) as u8;
+        number /= 10;
+        if number == 0 {
+            break;
+        }
+    }
+    path.push_str(std::str::from_utf8(&digits[start..]).expect("ASCII digits"));
 }
 
 /// The values that fit, as (x, value) points placed from the right edge, split where a value is `NaN`.
@@ -76,11 +96,11 @@ pub fn scale(values: &[f64], floor: f64) -> f64 {
     values.iter().copied().fold(floor, f64::max)
 }
 
-fn y(value: f64, max: f64) -> f64 {
+fn y(value: f64, max: f64) -> u32 {
     if max <= 0.0 {
-        return 100.0;
+        return HEIGHT;
     }
-    100.0 - (value / max).clamp(0.0, 1.0) * 100.0
+    HEIGHT - ((value / max).clamp(0.0, 1.0) * f64::from(HEIGHT)).round() as u32
 }
 
 /// Averages `(ts, value)` points into `slots` equal slices of `from..to`, oldest first. A slice without points
@@ -111,5 +131,5 @@ pub fn resample(points: &[(i64, f64)], from: i64, to: i64, slots: usize) -> Vec<
 /// A full-height band, 3 slots wide, marking a moment.
 pub fn marker_path(slot: usize) -> String {
     let right = slot + 3;
-    format!("M{slot} 0 L{right} 0 L{right} 100 L{slot} 100 Z")
+    format!("M{slot} 0 L{right} 0 L{right} {HEIGHT} L{slot} {HEIGHT} Z")
 }
