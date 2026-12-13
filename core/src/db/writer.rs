@@ -19,6 +19,7 @@ pub enum Message {
     /// New usage records and the log offsets they were read up to.
     Usage {
         records: Vec<UsageRecord>,
+        failed_calls: Vec<String>,
         offsets: Vec<(String, i64)>,
     },
     SpeedTest(SpeedTest),
@@ -93,8 +94,12 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
                 }
                 false
             }
-            Ok(Message::Usage { records, offsets }) => {
-                if let Err(err) = usage::store(&mut conn, &records, &offsets) {
+            Ok(Message::Usage {
+                records,
+                failed_calls,
+                offsets,
+            }) => {
+                if let Err(err) = usage::store(&mut conn, &records, &failed_calls, &offsets) {
                     eprintln!("writing usage failed: {err}");
                 }
                 false

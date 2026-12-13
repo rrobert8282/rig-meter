@@ -5,11 +5,11 @@ use rig_core::collectors::gpu::Limit;
 use rig_core::collectors::lhm::DriveHealth;
 use rig_core::collectors::wifi::{Connection, Wifi};
 use rig_core::collectors::{Hardware, SharedHardware, SharedProcesses, speedtest};
-use rig_core::config::Config;
+use rig_core::config::{Config, Prices};
 use rig_core::db;
-use rig_core::db::models::{Event, ProcessRow};
+use rig_core::db::models::{Event, ProcessRow, UsageRecord};
 use rig_core::history::History;
-use rig_core::sample::Sample;
+use rig_core::sample::{Sample, unix_now};
 use rig_meter::agents_page::AgentsPage;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
@@ -72,7 +72,11 @@ impl Rig {
         let (samples, received) = mpsc::channel();
         let (db_sender, _) = mpsc::channel();
         let pages = Pages {
-            agents: AgentsPage::new(db::open(":memory:").ok(), Default::default()),
+            agents: AgentsPage::new(
+                Some(agents_database()),
+                Default::default(),
+                Prices::default(),
+            ),
             power: PowerPage::new(db::open(":memory:").ok()),
             network: NetworkPage::new(
                 db::open(":memory:").ok(),
@@ -197,6 +201,45 @@ fn hardware() -> Hardware {
         })),
         ..Default::default()
     }
+}
+
+/// Three Claude sessions and a few Qwen calls from the last days.
+fn agents_database() -> diesel::SqliteConnection {
+    let mut conn = db::open(":memory:").expect("a database in memory opens");
+    let record = |i: i64, agent: &str, model: &str| UsageRecord {
+        dedupe_key: format!("{agent}{i}"),
+        ts: unix_now() - i * 7_000,
+        agent: agent.into(),
+        project: if i % 2 == 0 {
+            "rig-meter"
+        } else {
+            "my-app"
+        }
+        .into(),
+        session: Some(format!("session {}", i % 3)),
+        model: model.into(),
+        ..Default::default()
+    };
+    let claude = (0..40).map(|i| UsageRecord {
+        input: 12,
+        cache_write: 4_000 + i * 90,
+        cache_read: 90_000 + i * 2_500,
+        output: 900 + i * 20,
+        thinking: 300,
+        tool_calls: vec![format!("call {i}")],
+        ..record(i, "claude", "claude-opus-5-5")
+    });
+    let qwen = (0..12).map(|i| UsageRecord {
+        tool: Some("qwen_edit_file".into()),
+        input: 1_500,
+        output: 640,
+        ok: Some(i % 4 != 0),
+        returned_chars: 300,
+        ..record(i, "qwen", "qwen")
+    });
+    let records: Vec<UsageRecord> = claude.chain(qwen).collect();
+    db::usage::store(&mut conn, &records, &["call 3".into()], &[]).expect("records are stored");
+    conn
 }
 
 fn events_database() -> diesel::SqliteConnection {

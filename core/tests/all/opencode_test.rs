@@ -2,6 +2,7 @@ use diesel::connection::SimpleConnection;
 use diesel::{Connection, SqliteConnection};
 use rig_core::collectors::agents::{Parsed, opencode};
 use rig_core::db::{self, models::UsageRecord, usage as store};
+use rig_core::usage::Grouping;
 use rig_core::usage::{DayRow, agent_label, day_bars};
 use tempfile::TempDir;
 
@@ -155,6 +156,7 @@ fn rec(key: &str, ts: i64, agent: &str, output: i64) -> UsageRecord {
         output,
         ok: None,
         returned_chars: 0,
+        ..Default::default()
     }
 }
 
@@ -167,9 +169,9 @@ fn test_opencode_totals_and_days_are_their_own() {
         rec("o2", 300, "opencode", 3),
         rec("q", 400, "qwen", 5),
     ];
-    store::store(&mut conn, &records, &[]).unwrap();
+    store::store(&mut conn, &records, &[], &[]).unwrap();
     // A message seen again with more tokens keeps the larger count.
-    store::store(&mut conn, &[rec("o2", 300, "opencode", 9)], &[]).unwrap();
+    store::store(&mut conn, &[rec("o2", 300, "opencode", 9)], &[], &[]).unwrap();
 
     let totals = store::totals(&mut conn, 0, None).unwrap();
     assert_eq!(totals.claude.requests, 1);
@@ -189,9 +191,9 @@ fn test_opencode_totals_and_days_are_their_own() {
     assert!((bars[0].opencode_output - 16.0 / 71.0).abs() < 1e-6);
     assert!((bars[0].qwen_output - 5.0 / 71.0).abs() < 1e-6);
 
-    let sessions = store::sessions(&mut conn, 0, None, 0, 10).unwrap();
+    let sessions = store::table_rows(&mut conn, Grouping::Sessions, 0, None, 0, 10).unwrap();
     let session = sessions.iter().find(|s| s.agent == "opencode").unwrap();
     assert_eq!((session.requests, session.output), (2, 16));
-    assert_eq!(session.ok_pct(), None);
+    assert_eq!(session.failed_pct(), None);
     assert_eq!(agent_label("opencode"), "opencode");
 }

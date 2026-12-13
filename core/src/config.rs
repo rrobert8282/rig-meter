@@ -1,6 +1,7 @@
 //! `config.toml` in the user's config folder (`%APPDATA%\rig-meter` on Windows), written with defaults on first run.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::fs;
 use std::io::ErrorKind;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 #[serde(default)]
 pub struct Config {
     pub agents: Agents,
+    pub prices: Prices,
     pub sensors: Sensors,
     pub network: Network,
     pub power: Power,
@@ -37,6 +39,48 @@ impl Default for Agents {
             opencode_runs: r"\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl"
                 .into(),
         }
+    }
+}
+
+/// API prices per model id, which may leave out a date at its end. Models that aren't here have no cost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Prices(pub BTreeMap<String, Price>);
+
+/// USD per million tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Price {
+    pub input: f64,
+    pub cache_write: f64,
+    pub cache_read: f64,
+    pub output: f64,
+}
+
+/// As published in December 2026. Cache writes are the one-hour kind, the only one Claude Code uses here.
+impl Default for Prices {
+    fn default() -> Self {
+        let price = |input, cache_write, cache_read, output| Price {
+            input,
+            cache_write,
+            cache_read,
+            output,
+        };
+        Self(BTreeMap::from([
+            ("claude-fable-5-2".into(), price(8.0, 16.0, 0.2, 40.0)),
+            ("claude-opus-5-5".into(), price(4.0, 8.0, 0.2, 20.0)),
+            ("claude-sonnet-5-5".into(), price(2.0, 4.0, 0.1, 10.0)),
+            ("claude-haiku-5-5".into(), price(0.1, 0.2, 0.01, 0.5)),
+        ]))
+    }
+}
+
+impl Prices {
+    pub fn of(&self, model: &str) -> Option<&Price> {
+        self.0
+            .iter()
+            .filter(|(id, _)| model.starts_with(id.as_str()))
+            // "claude-opus-5" also starts "claude-opus-5-5".
+            .max_by_key(|(id, _)| id.len())
+            .map(|(_, price)| price)
     }
 }
 

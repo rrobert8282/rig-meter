@@ -1,7 +1,9 @@
 //! Token usage of the coding agents: the numbers and groupings the Agents page shows.
 
+use crate::config::Prices;
 use diesel::QueryableByName;
-use diesel::sql_types::{BigInt, Bool, Text};
+use diesel::sql_types::{BigInt, Bool, Double, Nullable, Text};
+use std::cmp::Ordering;
 
 pub const CLAUDE: &str = "claude";
 pub const SUBAGENT: &str = "subagent";
@@ -10,6 +12,41 @@ pub const OPENCODE: &str = "opencode";
 pub const DAY: i64 = 86_400;
 /// The same estimate `stats.py` uses, so both report the same savings.
 const CHARS_PER_TOKEN: f64 = 3.5;
+
+/// What a request would cost through the API, in USD.
+pub fn cost(
+    prices: &Prices,
+    model: &str,
+    input: i64,
+    cache_write: i64,
+    cache_read: i64,
+    output: i64,
+) -> Option<f64> {
+    let price = prices.of(model)?;
+    let total = input as f64 * price.input
+        + cache_write as f64 * price.cache_write
+        + cache_read as f64 * price.cache_read
+        + output as f64 * price.output;
+    Some(total / 1_000_000.0)
+}
+
+/// What each row of the page's table stands for, in the order of its picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grouping {
+    Sessions,
+    Models,
+    Projects,
+}
+
+impl Grouping {
+    pub fn from_index(index: i32) -> Self {
+        match index {
+            0 => Self::Sessions,
+            1 => Self::Models,
+            _ => Self::Projects,
+        }
+    }
+}
 
 /// The ranges in the page's range picker, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +104,12 @@ pub struct Sums {
     pub ok: i64,
     #[diesel(sql_type = BigInt)]
     pub returned_chars: i64,
+    /// Part of `output`.
+    #[diesel(sql_type = BigInt)]
+    pub thinking: i64,
+    /// USD at API prices; `None` when no model has a price.
+    #[diesel(sql_type = Nullable<Double>)]
+    pub cost: Option<f64>,
 }
 
 impl Sums {
@@ -78,6 +121,10 @@ impl Sums {
         self.output += other.output;
         self.ok += other.ok;
         self.returned_chars += other.returned_chars;
+        self.thinking += other.thinking;
+        if let Some(cost) = other.cost {
+            *self.cost.get_or_insert(0.0) += cost;
+        }
     }
 }
 
@@ -98,6 +145,12 @@ impl Totals {
     pub fn cache_read_pct(&self) -> Option<f64> {
         let input = self.claude_input();
         (input > 0).then(|| self.claude.cache_read as f64 / input as f64 * 100.0)
+    }
+
+    /// The share of Claude's output spent thinking.
+    pub fn thinking_pct(&self) -> Option<f64> {
+        let output = self.claude.output;
+        (output > 0).then(|| self.claude.thinking as f64 / output as f64 * 100.0)
     }
 
     pub fn qwen_ok_pct(&self) -> Option<f64> {
@@ -181,9 +234,10 @@ pub fn day_bars(rows: &[DayRow], first_day: i64, days: i64, cache_reads: bool) -
         .collect()
 }
 
-/// A Claude session (main or subagents), or a day of one Qwen tool in one project.
-#[derive(Debug, Clone, PartialEq, QueryableByName)]
-pub struct SessionRow {
+/// A session (Claude's main or subagents, or opencode's), a day of one Qwen tool in one project, a model or a
+/// project. Names that don't apply are empty.
+#[derive(Debug, Clone, Default, PartialEq, QueryableByName)]
+pub struct TableRow {
     #[diesel(sql_type = BigInt)]
     pub last: i64,
     #[diesel(sql_type = Text)]
@@ -202,19 +256,28 @@ pub struct SessionRow {
     pub cache_read: i64,
     #[diesel(sql_type = BigInt)]
     pub output: i64,
+    /// Everything the session's latest request read: how full its context is. 0 when the row isn't a session.
     #[diesel(sql_type = BigInt)]
-    pub ok: i64,
+    pub context: i64,
+    /// Tools Claude called, or calls made to Qwen.
+    #[diesel(sql_type = BigInt)]
+    pub calls: i64,
+    #[diesel(sql_type = BigInt)]
+    pub failed_calls: i64,
+    /// USD at API prices.
+    #[diesel(sql_type = Nullable<Double>)]
+    pub cost: Option<f64>,
 }
 
-impl SessionRow {
-    pub fn ok_pct(&self) -> Option<f64> {
-        (self.agent == QWEN && self.requests > 0)
-            .then(|| self.ok as f64 / self.requests as f64 * 100.0)
+impl TableRow {
+    pub fn failed_pct(&self) -> Option<f64> {
+        (self.calls > 0).then(|| self.failed_calls as f64 / self.calls as f64 * 100.0)
     }
 }
 
-/// Table columns, in order: when, project, agent, model, requests, input, cache read, output, Qwen ok %.
-pub fn sort_sessions(rows: &mut [SessionRow], column: usize, ascending: bool) {
+/// Table columns, in order: when, project, agent, model, requests, input, cache read, output, context, calls,
+/// failed %, cost.
+pub fn sort_rows(rows: &mut [TableRow], column: usize, ascending: bool) {
     rows.sort_by(|a, b| {
         let order = match column {
             0 => a.last.cmp(&b.last),
@@ -225,13 +288,18 @@ pub fn sort_sessions(rows: &mut [SessionRow], column: usize, ascending: bool) {
             5 => a.input.cmp(&b.input),
             6 => a.cache_read.cmp(&b.cache_read),
             7 => a.output.cmp(&b.output),
-            _ => a
-                .ok_pct()
-                .unwrap_or(-1.0)
-                .total_cmp(&b.ok_pct().unwrap_or(-1.0)),
+            8 => a.context.cmp(&b.context),
+            9 => a.calls.cmp(&b.calls),
+            10 => compare(a.failed_pct(), b.failed_pct()),
+            _ => compare(a.cost, b.cost),
         };
         if ascending { order } else { order.reverse() }
     });
+}
+
+/// Missing values sort below every number.
+fn compare(a: Option<f64>, b: Option<f64>) -> Ordering {
+    a.unwrap_or(-1.0).total_cmp(&b.unwrap_or(-1.0))
 }
 
 pub fn agent_label(agent: &str) -> &'static str {
@@ -240,6 +308,7 @@ pub fn agent_label(agent: &str) -> &'static str {
         SUBAGENT => "Claude subagent",
         QWEN => "Qwen",
         OPENCODE => "opencode",
+        "" => "",
         _ => "Other",
     }
 }

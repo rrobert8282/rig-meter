@@ -81,7 +81,11 @@ fn main() -> Result<(), slint::PlatformError> {
         db_sender.clone(),
     );
     let pages = Pages {
-        agents: AgentsPage::new(open_database().ok(), agents_status.skipped.clone()),
+        agents: AgentsPage::new(
+            open_database().ok(),
+            agents_status.skipped.clone(),
+            config.prices.clone(),
+        ),
         power: PowerPage::new(open_database().ok()),
         network: NetworkPage::new(open_database().ok(), speedtest),
         processes: ProcessesPage::new(open_database().ok()),

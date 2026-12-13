@@ -23,8 +23,14 @@ use std::time::Duration;
 const POLL_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "lives for one line: boxing would only add an allocation"
+)]
 pub enum Parsed {
     Record(UsageRecord),
+    /// Ids of tool calls that failed, from an earlier record.
+    FailedCalls(Vec<String>),
     /// A line without usage: most of them.
     Ignored,
     /// A line that should have had usage but couldn't be read. Counted, never fatal.
@@ -43,7 +49,21 @@ pub struct Status {
 #[derive(Default)]
 struct Batch {
     records: Vec<UsageRecord>,
+    failed_calls: Vec<String>,
     offsets: Vec<(String, i64)>,
+}
+
+impl Batch {
+    fn add(&mut self, parsed: Parsed, status: &Status) {
+        match parsed {
+            Parsed::Record(record) => self.records.push(record),
+            Parsed::FailedCalls(ids) => self.failed_calls.extend(ids),
+            Parsed::Ignored => {}
+            Parsed::Invalid => {
+                status.skipped.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
 }
 
 pub fn spawn(
@@ -108,6 +128,7 @@ fn run(
         if !batch.offsets.is_empty() {
             let message = Message::Usage {
                 records: batch.records,
+                failed_calls: batch.failed_calls,
                 offsets: batch.offsets,
             };
             if db.send(message).is_err() {
@@ -135,13 +156,7 @@ fn read(
 ) {
     let key = path.to_string_lossy().into_owned();
     let start = offsets.get(&key).copied().unwrap_or(0);
-    let read = log_file::read_new_lines(path, start, |line| match parse(line) {
-        Parsed::Record(record) => batch.records.push(record),
-        Parsed::Ignored => {}
-        Parsed::Invalid => {
-            status.skipped.fetch_add(1, Ordering::Relaxed);
-        }
-    });
+    let read = log_file::read_new_lines(path, start, |line| batch.add(parse(line), status));
     if let Some(end) = read.ok().filter(|&end| end != start) {
         batch.offsets.push((key.clone(), end as i64));
         offsets.insert(key, end);
@@ -159,13 +174,7 @@ fn read_opencode(
 ) {
     let key = path.to_string_lossy().into_owned();
     let start = offsets.get(&key).copied().unwrap_or(0) as i64;
-    let read = reader.read_new(start, |parsed| match parsed {
-        Parsed::Record(record) => batch.records.push(record),
-        Parsed::Ignored => {}
-        Parsed::Invalid => {
-            status.skipped.fetch_add(1, Ordering::Relaxed);
-        }
-    });
+    let read = reader.read_new(start, |parsed| batch.add(parsed, status));
     if let Some(end) = read.ok().filter(|&end| end != start) {
         batch.offsets.push((key.clone(), end));
         offsets.insert(key, end as u64);

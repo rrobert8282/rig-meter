@@ -1,6 +1,7 @@
 //! All the tests in one program. Each file directly in `tests/` would link its own copy of the crate, so new test
 //! files go in this folder, with a `mod` line here.
 
+mod agents_detail_test;
 mod agents_test;
 mod alerts_test;
 mod chart_test;

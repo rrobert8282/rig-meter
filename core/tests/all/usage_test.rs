@@ -4,7 +4,7 @@
 use rig_core::db::models::UsageRecord;
 use rig_core::db::{self, usage as store};
 use rig_core::usage::{
-    DAY, DayRow, Range, SessionRow, Sums, Totals, agent_label, day_bars, sort_sessions,
+    DAY, DayRow, Grouping, Range, Sums, TableRow, Totals, agent_label, day_bars, sort_rows,
 };
 
 fn rec(
@@ -36,11 +36,12 @@ fn rec(
         output,
         ok,
         returned_chars,
+        ..Default::default()
     }
 }
 
 fn save(conn: &mut diesel::SqliteConnection, records: &[UsageRecord]) {
-    store::store(conn, records, &[]).unwrap();
+    store::store(conn, records, &[], &[]).unwrap();
 }
 
 #[test]
@@ -136,6 +137,7 @@ fn test_sums_add() {
         output: 5,
         ok: 6,
         returned_chars: 7,
+        ..Default::default()
     };
     let other = sums;
     sums.add(&other);
@@ -149,6 +151,7 @@ fn test_sums_add() {
             output: 10,
             ok: 12,
             returned_chars: 14,
+            ..Default::default()
         }
     );
 }
@@ -278,9 +281,10 @@ fn row(
     input: i64,
     cache_read: i64,
     output: i64,
-    ok: i64,
-) -> SessionRow {
-    SessionRow {
+    calls: i64,
+    failed_calls: i64,
+) -> TableRow {
+    TableRow {
         last,
         project: project.to_string(),
         agent: agent.to_string(),
@@ -289,49 +293,48 @@ fn row(
         input,
         cache_read,
         output,
-        ok,
+        calls,
+        failed_calls,
+        ..Default::default()
     }
 }
 
 #[test]
-fn test_session_row_ok_pct() {
-    let r = row(300, "b", "qwen", "m2", 4, 10, 0, 5, 1);
-    assert_eq!(r.ok_pct(), Some(25.0));
-
-    let r = row(300, "b", "claude", "m2", 4, 10, 0, 5, 0);
-    assert_eq!(r.ok_pct(), None);
-
-    let r = row(300, "b", "qwen", "m2", 0, 10, 0, 5, 0);
-    assert_eq!(r.ok_pct(), None);
+fn test_failed_pct() {
+    let failed_pct =
+        |calls, failed| row(300, "b", "qwen", "m", 4, 10, 0, 5, calls, failed).failed_pct();
+    assert_eq!(failed_pct(4, 1), Some(25.0));
+    assert_eq!(failed_pct(4, 0), Some(0.0));
+    assert_eq!(failed_pct(0, 0), None);
 }
 
 #[test]
-fn test_sort_sessions() {
+fn test_sort_rows() {
     let mut rows = vec![
-        row(300, "b", "claude", "m2", 1, 10, 0, 5, 0),
-        row(100, "a", "qwen", "t", 4, 30, 0, 1, 2),
-        row(200, "c", "qwen", "t", 4, 20, 0, 9, 4),
+        row(300, "b", "claude", "m2", 1, 10, 0, 5, 0, 0),
+        row(100, "a", "qwen", "t", 4, 30, 0, 1, 4, 2),
+        row(200, "c", "qwen", "t", 4, 20, 0, 9, 4, 4),
     ];
 
-    sort_sessions(&mut rows, 0, false); // last descending
+    sort_rows(&mut rows, 0, false); // last descending
     assert_eq!(rows[0].last, 300);
     assert_eq!(rows[1].last, 200);
     assert_eq!(rows[2].last, 100);
 
-    sort_sessions(&mut rows, 1, true); // project ascending
+    sort_rows(&mut rows, 1, true); // project ascending
     assert_eq!(rows[0].project, "a");
     assert_eq!(rows[1].project, "b");
     assert_eq!(rows[2].project, "c");
 
-    sort_sessions(&mut rows, 7, false); // output descending
+    sort_rows(&mut rows, 7, false); // output descending
     assert_eq!(rows[0].output, 9);
     assert_eq!(rows[1].output, 5);
     assert_eq!(rows[2].output, 1);
 
-    sort_sessions(&mut rows, 8, false); // ok_pct descending
+    sort_rows(&mut rows, 10, false); // failed % descending
     assert_eq!(rows[0].last, 200); // C 100%
     assert_eq!(rows[1].last, 100); // B 50%
-    assert_eq!(rows[2].last, 300); // A has no ok % and sorts last
+    assert_eq!(rows[2].last, 300); // A made no calls and sorts last
 }
 
 #[test]
@@ -385,7 +388,7 @@ fn test_store_dedupe() {
     assert_eq!(totals.claude.requests, 1);
     assert_eq!(totals.claude.input, 5);
     assert_eq!(totals.claude.output, 40);
-    let sessions = store::sessions(&mut conn, 0, None, 0, 10).unwrap();
+    let sessions = store::table_rows(&mut conn, Grouping::Sessions, 0, None, 0, 10).unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].model, "m2");
 }
@@ -427,8 +430,8 @@ fn test_offsets_persist() {
         store::offsets(&mut conn).unwrap(),
         std::collections::HashMap::new()
     );
-    store::store(&mut conn, &[], &[("x".into(), 10)]).unwrap();
-    store::store(&mut conn, &[], &[("x".into(), 25), ("y".into(), 3)]).unwrap();
+    store::store(&mut conn, &[], &[], &[("x".into(), 10)]).unwrap();
+    store::store(&mut conn, &[], &[], &[("x".into(), 25), ("y".into(), 3)]).unwrap();
     let offsets = store::offsets(&mut conn).unwrap();
     assert_eq!(offsets.get("x"), Some(&25));
     assert_eq!(offsets.get("y"), Some(&3));
@@ -710,7 +713,7 @@ fn test_sessions() {
         ],
     );
 
-    let sessions = store::sessions(&mut conn, 0, None, 0, 10).unwrap();
+    let sessions = store::table_rows(&mut conn, Grouping::Sessions, 0, None, 0, 10).unwrap();
     assert_eq!(sessions.len(), 5);
     assert_eq!(sessions[0].last, DAY + 10);
     assert_eq!(sessions[0].agent, "qwen");
@@ -719,7 +722,7 @@ fn test_sessions() {
     assert_eq!(sessions[0].input, 1);
     assert_eq!(sessions[0].cache_read, 0);
     assert_eq!(sessions[0].output, 1);
-    assert_eq!(sessions[0].ok, 1);
+    assert_eq!(sessions[0].calls - sessions[0].failed_calls, 1);
     assert_eq!(sessions[1].last, 500);
     assert_eq!(sessions[1].agent, "qwen");
     assert_eq!(sessions[1].model, "t2");
@@ -727,7 +730,7 @@ fn test_sessions() {
     assert_eq!(sessions[1].input, 1);
     assert_eq!(sessions[1].cache_read, 0);
     assert_eq!(sessions[1].output, 1);
-    assert_eq!(sessions[1].ok, 1);
+    assert_eq!(sessions[1].calls - sessions[1].failed_calls, 1);
     assert_eq!(sessions[2].last, 400);
     assert_eq!(sessions[2].agent, "qwen");
     assert_eq!(sessions[2].model, "t1");
@@ -735,7 +738,7 @@ fn test_sessions() {
     assert_eq!(sessions[2].input, 20);
     assert_eq!(sessions[2].cache_read, 0);
     assert_eq!(sessions[2].output, 10);
-    assert_eq!(sessions[2].ok, 1);
+    assert_eq!(sessions[2].calls - sessions[2].failed_calls, 1);
     assert_eq!(sessions[3].last, 200);
     assert_eq!(sessions[3].agent, "claude");
     assert_eq!(sessions[3].model, "m1");
@@ -743,7 +746,7 @@ fn test_sessions() {
     assert_eq!(sessions[3].input, 5);
     assert_eq!(sessions[3].cache_read, 5);
     assert_eq!(sessions[3].output, 6);
-    assert_eq!(sessions[3].ok, 0);
+    assert_eq!(sessions[3].calls - sessions[3].failed_calls, 0);
     assert_eq!(sessions[4].last, 150);
     assert_eq!(sessions[4].agent, "subagent");
     assert_eq!(sessions[4].model, "h");
@@ -751,9 +754,9 @@ fn test_sessions() {
     assert_eq!(sessions[4].input, 1);
     assert_eq!(sessions[4].cache_read, 0);
     assert_eq!(sessions[4].output, 1);
-    assert_eq!(sessions[4].ok, 0);
+    assert_eq!(sessions[4].calls - sessions[4].failed_calls, 0);
 
-    let sessions = store::sessions(&mut conn, 0, None, 0, 2).unwrap();
+    let sessions = store::table_rows(&mut conn, Grouping::Sessions, 0, None, 0, 2).unwrap();
     assert_eq!(sessions.len(), 2);
 }
 

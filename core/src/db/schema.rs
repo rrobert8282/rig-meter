@@ -76,6 +76,14 @@ diesel::table! {
 }
 
 diesel::table! {
+    tool_calls (id) {
+        id -> Text,
+        record_id -> Integer,
+        failed -> Bool,
+    }
+}
+
+diesel::table! {
     usage_records (id) {
         id -> Integer,
         dedupe_key -> Text,
@@ -91,12 +99,14 @@ diesel::table! {
         output -> BigInt,
         ok -> Nullable<Bool>,
         returned_chars -> BigInt,
+        thinking -> BigInt,
     }
 }
 
 diesel::joinable!(samples -> metrics (metric_id));
 diesel::joinable!(samples_1h -> metrics (metric_id));
 diesel::joinable!(samples_1m -> metrics (metric_id));
+diesel::joinable!(tool_calls -> usage_records (record_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     events,
@@ -107,5 +117,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     samples_1m,
     source_offsets,
     speed_tests,
+    tool_calls,
     usage_records,
 );

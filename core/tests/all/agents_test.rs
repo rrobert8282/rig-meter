@@ -128,6 +128,7 @@ fn test_claude_full_line() {
             output: 40,
             ok: None,
             returned_chars: 0,
+            ..Default::default()
         }
     );
 }
@@ -245,6 +246,7 @@ fn test_qwen_full_line() {
             output: 50,
             ok: Some(true),
             returned_chars: 400,
+            ..Default::default()
         }
     );
 }

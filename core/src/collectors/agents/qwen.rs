@@ -51,5 +51,7 @@ pub fn parse_line(text: &str, offset: FixedOffset) -> Parsed {
         output: line.out_tokens,
         ok: Some(line.status == "ok"),
         returned_chars: line.returned_chars,
+        thinking: 0,
+        tool_calls: Vec::new(),
     })
 }

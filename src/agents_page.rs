@@ -4,9 +4,12 @@ use crate::ui::{AppWindow, DayBar as UiDayBar, Tile, UsageRow};
 use crate::ui_bridge::set_list;
 use chrono::{DateTime, Local, TimeZone};
 use diesel::SqliteConnection;
+use rig_core::config::Prices;
 use rig_core::db;
 use rig_core::format;
-use rig_core::usage::{self, DAY, Range, SessionRow, Totals, agent_label, day_bars, sort_sessions};
+use rig_core::usage::{
+    self, DAY, Grouping, Range, TableRow, Totals, agent_label, day_bars, sort_rows,
+};
 use slint::{ModelRc, SharedString, VecModel};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,14 +21,22 @@ const TEXT_COLUMNS: [usize; 3] = [1, 2, 3];
 
 pub struct AgentsPage {
     conn: Option<SqliteConnection>,
-    rows: Vec<SessionRow>,
+    rows: Vec<TableRow>,
     sort_column: usize,
     sort_ascending: bool,
     skipped: Arc<AtomicU64>,
 }
 
 impl AgentsPage {
-    pub fn new(conn: Option<SqliteConnection>, skipped: Arc<AtomicU64>) -> Self {
+    pub fn new(
+        mut conn: Option<SqliteConnection>,
+        skipped: Arc<AtomicU64>,
+        prices: Prices,
+    ) -> Self {
+        if let Some(conn) = conn.as_mut() {
+            // Without them the default prices stay.
+            let _ = db::usage::set_prices(conn, prices);
+        }
         Self {
             conn,
             rows: Vec::new(),
@@ -55,7 +66,7 @@ impl AgentsPage {
             self.sort_column = column;
             self.sort_ascending = TEXT_COLUMNS.contains(&column);
         }
-        sort_sessions(&mut self.rows, self.sort_column, self.sort_ascending);
+        sort_rows(&mut self.rows, self.sort_column, self.sort_ascending);
         self.show_rows(window);
     }
 
@@ -85,9 +96,19 @@ impl AgentsPage {
         let since = range.since(today * DAY - utc_offset);
 
         let totals = db::usage::totals(conn, since, project.as_deref())?;
-        set_list(window.get_agents_tiles(), tiles(&totals), |model| {
-            window.set_agents_tiles(model)
+        let mut since_hours_ago = |hours: i64| {
+            db::usage::totals(conn, now.timestamp() - hours * 3600, project.as_deref())
+        };
+        let recent = [since_hours_ago(5)?, since_hours_ago(7 * 24)?];
+        let claude = claude_tiles(&totals, &recent);
+        set_list(window.get_agents_claude_tiles(), claude, |model| {
+            window.set_agents_claude_tiles(model)
         });
+        set_list(
+            window.get_agents_local_tiles(),
+            local_tiles(&totals),
+            |model| window.set_agents_local_tiles(model),
+        );
 
         let days = range.chart_days();
         let first_day = today - days + 1;
@@ -107,8 +128,15 @@ impl AgentsPage {
             window.set_agents_days(model)
         });
 
-        self.rows = db::usage::sessions(conn, since, project.as_deref(), utc_offset, TABLE_LIMIT)?;
-        sort_sessions(&mut self.rows, self.sort_column, self.sort_ascending);
+        self.rows = db::usage::table_rows(
+            conn,
+            Grouping::from_index(window.get_agents_grouping()),
+            since,
+            project.as_deref(),
+            utc_offset,
+            TABLE_LIMIT,
+        )?;
+        sort_rows(&mut self.rows, self.sort_column, self.sort_ascending);
         self.show_rows(window);
         Ok(())
     }
@@ -123,54 +151,83 @@ impl AgentsPage {
     }
 }
 
-fn tiles(totals: &Totals) -> Vec<Tile> {
-    let stat = |title: &str, value: f64, detail: String| Tile {
+fn tile(title: &str, value: String, detail: String) -> Tile {
+    Tile {
         title: title.into(),
-        value: format::short(value).into(),
+        value: value.into(),
         detail: detail.into(),
         ..Default::default()
-    };
+    }
+}
+
+/// `recent` is the last 5 hours and the last 7 days, the windows Claude's plans count usage in.
+fn claude_tiles(totals: &Totals, recent: &[Totals; 2]) -> Vec<Tile> {
+    let thinking = totals
+        .thinking_pct()
+        .map(|pct| format!(" · {} thinking", format::percent(pct)));
     let cache = totals
         .cache_read_pct()
         .map(|pct| format!("{} from cache", format::percent(pct)));
+    let [five_hours, week] = recent.map(|totals| totals.claude.cost);
+    vec![
+        tile(
+            "Claude output",
+            format::short(totals.claude.output as f64),
+            format!(
+                "{} requests{}",
+                totals.claude.requests,
+                thinking.unwrap_or_default()
+            ),
+        ),
+        tile(
+            "Claude input",
+            format::short(totals.claude_input() as f64),
+            cache.unwrap_or_default(),
+        ),
+        tile(
+            "Claude at API prices",
+            dollars(totals.claude.cost),
+            "a plan doesn't bill this".into(),
+        ),
+        tile(
+            "Last 5 hours, API prices",
+            dollars(five_hours),
+            format!("7 days {}", dollars(week)),
+        ),
+    ]
+}
+
+fn local_tiles(totals: &Totals) -> Vec<Tile> {
     let ok = totals
         .qwen_ok_pct()
         .map(|pct| format!("{} ok · ", format::percent(pct)));
+    let opencode_input =
+        totals.opencode.input + totals.opencode.cache_write + totals.opencode.cache_read;
     vec![
-        stat(
-            "Claude output",
-            totals.claude.output as f64,
-            format!("{} requests", totals.claude.requests),
-        ),
-        stat(
-            "Claude input",
-            totals.claude_input() as f64,
-            cache.unwrap_or_default(),
-        ),
-        stat(
+        tile(
             "Qwen output",
-            totals.qwen.output as f64,
+            format::short(totals.qwen.output as f64),
             format!("{}{} calls", ok.unwrap_or_default(), totals.qwen.requests),
         ),
-        stat(
+        tile(
             "Saved by Qwen",
-            totals.tokens_saved().max(0.0),
+            format::short(totals.tokens_saved().max(0.0)),
             "estimate, upper bound".into(),
         ),
-        stat(
+        tile(
             "opencode output",
-            totals.opencode.output as f64,
+            format::short(totals.opencode.output as f64),
             format!(
                 "{} requests · {} in",
                 totals.opencode.requests,
-                format::short(
-                    (totals.opencode.input
-                        + totals.opencode.cache_write
-                        + totals.opencode.cache_read) as f64
-                )
+                format::short(opencode_input as f64)
             ),
         ),
     ]
+}
+
+fn dollars(cost: Option<f64>) -> String {
+    cost.map_or("—".into(), |cost| format::money(cost, "USD"))
 }
 
 /// Labels every bar in a week; in longer charts every fifth day counting back from today, so they don't collide.
@@ -189,7 +246,7 @@ fn ui_day_bar(bar: &usage::DayBar, days_ago: i64, total_days: i64) -> UiDayBar {
     }
 }
 
-fn table_row(row: &SessionRow) -> UsageRow {
+fn table_row(row: &TableRow) -> UsageRow {
     let when = Local
         .timestamp_opt(row.last, 0)
         .single()
@@ -203,9 +260,27 @@ fn table_row(row: &SessionRow) -> UsageRow {
         format::short(row.input as f64).into(),
         format::short(row.cache_read as f64).into(),
         format::short(row.output as f64).into(),
-        row.ok_pct().map(format::percent).unwrap_or_default().into(),
+        count_or_blank(row.context),
+        count_or_blank(row.calls),
+        row.failed_pct()
+            .map(format::percent)
+            .unwrap_or_default()
+            .into(),
+        row.cost
+            .map(|cost| format::money(cost, "USD"))
+            .unwrap_or_default()
+            .into(),
     ];
     UsageRow {
         cells: ModelRc::new(VecModel::from(cells)),
+    }
+}
+
+/// Blank where the row has nothing to count.
+fn count_or_blank(count: i64) -> SharedString {
+    if count == 0 {
+        SharedString::new()
+    } else {
+        format::short(count as f64).into()
     }
 }

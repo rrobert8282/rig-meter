@@ -1,6 +1,7 @@
 use chrono::FixedOffset;
 use rig_core::collectors::agents::{Parsed, opencode};
 use rig_core::db::{self, usage as store};
+use rig_core::usage::Grouping;
 
 fn line(ts: &str, input: i64, output: i64, status: &str) -> String {
     format!(
@@ -75,8 +76,8 @@ fn test_storage() {
         other => panic!("expected record, got {other:?}"),
     };
 
-    store::store(&mut conn, &[r1.clone(), r2.clone()], &[]).unwrap();
-    store::store(&mut conn, &[r1, r2], &[]).unwrap();
+    store::store(&mut conn, &[r1.clone(), r2.clone()], &[], &[]).unwrap();
+    store::store(&mut conn, &[r1, r2], &[], &[]).unwrap();
 
     let totals = store::totals(&mut conn, 0, None).unwrap();
     assert_eq!(totals.opencode.requests, 2);
@@ -101,9 +102,9 @@ fn test_sessions() {
         other => panic!("expected record, got {other:?}"),
     };
 
-    store::store(&mut conn, &[r1, r2], &[]).unwrap();
+    store::store(&mut conn, &[r1, r2], &[], &[]).unwrap();
 
-    let sessions = store::sessions(&mut conn, 0, None, 0, 10).unwrap();
+    let sessions = store::table_rows(&mut conn, Grouping::Sessions, 0, None, 0, 10).unwrap();
     assert_eq!(sessions.len(), 2);
     let outputs: Vec<i64> = sessions.iter().map(|s| s.output).collect();
     assert_eq!(outputs, vec![15405, 7171]);

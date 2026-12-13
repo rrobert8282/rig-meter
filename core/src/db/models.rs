@@ -19,7 +19,7 @@ pub struct Rollup {
 }
 
 /// One Claude API request or one Qwen tool call.
-#[derive(Debug, Clone, PartialEq, Insertable)]
+#[derive(Debug, Clone, Default, PartialEq, Insertable)]
 #[diesel(table_name = super::schema::usage_records)]
 pub struct UsageRecord {
     pub dedupe_key: String,
@@ -35,6 +35,11 @@ pub struct UsageRecord {
     pub output: i64,
     pub ok: Option<bool>,
     pub returned_chars: i64,
+    /// Part of `output`.
+    pub thinking: i64,
+    /// Ids of the tools this request called; stored in `tool_calls`.
+    #[diesel(skip_insertion)]
+    pub tool_calls: Vec<String>,
 }
 
 /// One speed test: measurements, or the error that stopped it.

@@ -192,9 +192,16 @@ Only lines with `"type": "assistant"` and a `message.usage` object count. Fields
 | `message.usage.cache_read_input_tokens` | input read from the prompt cache |
 | `message.usage.output_tokens` | output, including thinking |
 | `message.usage.output_tokens_details.thinking_tokens` | thinking share of the output (optional) |
+| `message.content[]` of type `tool_use` | `id` of each tool called |
 
-Lines with the model `<synthetic>` (errors and interruptions that never reached the API) are skipped. Every other line type (`user`, `attachment`, `file-history-*`, `api-request*`, …) is ignored. Unknown fields must be
+Lines with the model `<synthetic>` (errors and interruptions that never reached the API) are skipped. Of the `user` lines, only results of failed
+tool calls count: `tool_result` blocks with `is_error: true`, matched to the call by `tool_use_id`. Every other line type (`attachment`, `file-history-*`, `api-request*`, …) is ignored. Unknown fields must be
 ignored too: the format changes between Claude Code versions.
+
+**Cost** is what the same requests would cost through the API, from the `[prices]` table in the config; a subscription
+doesn't bill it. Cache writes count at the one-hour price, the only kind these transcripts have. Claude Haiku 5.5 has a
+higher price for prompts over 100k tokens, which isn't modelled. Models without a price show no cost. The last 5 hours
+and 7 days are shown because Claude's plans limit usage over those windows; the limits themselves aren't in the logs.
 
 #### Qwen usage log
 
@@ -300,7 +307,7 @@ They reload once a new slot has passed. Values printed as text (tiles, facts) an
 | **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the last 10 minutes. |
 | **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
-| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output), tokens-per-day stacked bars, sortable session table. |
+| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output; Claude's cost at API prices, also for the last 5 hours and 7 days), tokens-per-day stacked bars, and a sortable table by session, model or project with context size, tool calls, failed % and cost. |
 | **Timeline** | What happened, newest first: alerts raised and over, hardware errors, unexpected shutdowns, sleep and wake, app crashes. |
 | **Settings** | Launch on startup and Windows notifications, on or off. |
 
@@ -372,6 +379,7 @@ speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
 process_snaps  ts, name, count, cpu_pct, mem_mb           top processes per minute PK (ts, name), WITHOUT ROWID
 events         id, ts, kind (alert, alert_cleared, shutdown, app_crash, …), subject, message      index on ts
 usage_records  one row per Claude request or Qwen call     columns as UsageRecord below; UNIQUE dedupe_key, index on ts
+tool_calls     id, record_id, failed                      tools Claude called                    WITHOUT ROWID
 source_offsets path, byte_offset                          incremental log reading                WITHOUT ROWID
 ```
 
@@ -526,6 +534,8 @@ pub struct UsageRecord {
     pub output: i64,
     pub ok: Option<bool>,           // Qwen only
     pub returned_chars: i64,        // Qwen only
+    pub thinking: i64,              // part of output
+    pub tool_calls: Vec<String>,    // Claude only: ids, stored in tool_calls
 }
 ```
 
@@ -575,6 +585,12 @@ disk_free_pct = 10
 packet_loss_pct = 2
 hold_seconds = 30
 notifications = true       # switched on the Settings page
+
+[prices.claude-opus-5-5]   # USD per million tokens; one table per model, and the list replaces the built-in one
+input = 4.0
+cache_write = 8.0
+cache_read = 0.2
+output = 20.0
 
 [ui]
 terminal = false           # switched in the sidebar, saved here
@@ -645,7 +661,8 @@ the crate.
 - `db/`: migrations run on an empty in-memory DB; rollups give the right min / avg / max; retention deletes only
   expired rows; usage dedupe keeps the largest counts, offsets persist, totals per range and project, per-day and
   session grouping.
-- `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting.
+- `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting, cost per model.
+- Thinking, tool calls and their failures, context size and the table's groupings (`agents_detail_test.rs`).
 - `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
   values that must not flicker, a hold of 0, the events stored, newest first.
 - `collectors/event_log.rs`: each kind of event from its XML, others ignored, nothing read twice from the real log.
@@ -667,6 +684,5 @@ the crate.
 ## Out of scope (for now)
 
 - Tier 2 metrics (listed above).
-- Token cost in dollars (needs a price table per model that goes stale).
 - Remote access, multiple PCs, or a web dashboard.
 - Controlling anything (fan curves, power plans, killing processes): rig-meter only watches.

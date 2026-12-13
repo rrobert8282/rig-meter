@@ -10,6 +10,7 @@ pub mod schema;
 pub mod usage;
 pub mod writer;
 
+use crate::config::Prices;
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, SqliteConnection};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
@@ -29,5 +30,6 @@ pub fn open(path: &str) -> Result<SqliteConnection, Error> {
          PRAGMA busy_timeout = 5000;",
     )?;
     conn.run_pending_migrations(MIGRATIONS)?;
+    usage::set_prices(&mut conn, Prices::default())?;
     Ok(conn)
 }

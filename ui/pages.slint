@@ -638,7 +638,9 @@ export component AgentsPage inherits VerticalLayout {
     in property <[string]> projects;
     in-out property <int> project;
     in-out property <bool> cache-reads;
-    in property <[Tile]> tiles;
+    in-out property <int> grouping;
+    in property <[Tile]> claude-tiles;
+    in property <[Tile]> local-tiles;
     in property <[DayBar]> days;
     in property <[UsageRow]> rows;
     in property <int> sort-column;
@@ -648,7 +650,8 @@ export component AgentsPage inherits VerticalLayout {
     callback sort(int);
 
     property <[string]> ranges: ["Today", "7 days", "30 days", "All"];
-    property <[color]> accents: [Theme.claude, Theme.claude, Theme.qwen, Theme.ok, Theme.opencode];
+    property <[string]> groupings: ["Sessions", "Models", "Projects"];
+    property <[color]> local-accents: [Theme.qwen, Theme.ok, Theme.opencode, Theme.power];
 
     spacing: Theme.spacing;
 
@@ -679,9 +682,18 @@ export component AgentsPage inherits VerticalLayout {
     HorizontalLayout {
         spacing: Theme.spacing;
 
-        for tile[i] in root.tiles: StatCard {
+        for tile in root.claude-tiles: StatCard {
             tile: tile;
-            accent: root.accents[i];
+            accent: Theme.claude;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing;
+
+        for tile[i] in root.local-tiles: StatCard {
+            tile: tile;
+            accent: root.local-accents[i];
         }
     }
 
@@ -736,8 +748,20 @@ export component AgentsPage inherits VerticalLayout {
     }
 
     Card {
-        title: "Sessions";
         vertical-stretch: 2;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+
+            for label[i] in root.groupings: Pill {
+                text: label;
+                selected: i == root.grouping;
+                clicked => {
+                    root.grouping = i;
+                    root.changed();
+                }
+            }
+        }
 
         UsageTable {
             vertical-stretch: 1;
