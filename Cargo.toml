@@ -30,3 +30,11 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Full debug info put ~400 MB in every test .exe, and each file in tests/ is its own .exe: target/ passed 20 GB.
+# Line tables keep file and line numbers in our panics and backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
