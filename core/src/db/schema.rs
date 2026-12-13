@@ -28,6 +28,13 @@ diesel::table! {
 }
 
 diesel::table! {
+    run_energy (record_id) {
+        record_id -> Integer,
+        gpu_wh -> Double,
+    }
+}
+
+diesel::table! {
     samples (metric_id, ts) {
         metric_id -> Integer,
         ts -> BigInt,
@@ -100,9 +107,11 @@ diesel::table! {
         ok -> Nullable<Bool>,
         returned_chars -> BigInt,
         thinking -> BigInt,
+        seconds -> BigInt,
     }
 }
 
+diesel::joinable!(run_energy -> usage_records (record_id));
 diesel::joinable!(samples -> metrics (metric_id));
 diesel::joinable!(samples_1h -> metrics (metric_id));
 diesel::joinable!(samples_1m -> metrics (metric_id));
@@ -112,6 +121,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     events,
     metrics,
     process_snaps,
+    run_energy,
     samples,
     samples_1h,
     samples_1m,

@@ -65,6 +65,8 @@ export component CpuGpuPage inherits VerticalLayout {
     in property <string> cpu-temp-line;
     in property <string> gpu-temp-line;
     in property <string> throttle-marks;
+    in property <string> claude-marks;
+    in property <string> local-marks;
     in property <[Fact]> cpu-facts;
     in property <[Fact]> gpu-facts;
     in property <string> note;
@@ -77,21 +79,39 @@ export component CpuGpuPage inherits VerticalLayout {
 
         Card {
             title: "CPU load, " + root.span;
+            if root.claude-marks != "": HorizontalLayout {
+                alignment: start;
+                Legend {
+                    label: "Claude working";
+                    color: Theme.claude;
+                }
+            }
             LineChart {
                 vertical-stretch: 1;
                 line: root.cpu-line;
                 area: root.cpu-area;
                 accent: Theme.cpu;
+                marks: root.claude-marks;
+                marks-color: Theme.claude.transparentize(80%);
             }
         }
 
         Card {
             title: "GPU load, " + root.span;
+            if root.local-marks != "": HorizontalLayout {
+                alignment: start;
+                Legend {
+                    label: "Local model running";
+                    color: Theme.qwen;
+                }
+            }
             LineChart {
                 vertical-stretch: 1;
                 line: root.gpu-line;
                 area: root.gpu-area;
                 accent: Theme.gpu;
+                marks: root.local-marks;
+                marks-color: Theme.qwen.transparentize(80%);
             }
         }
     }

@@ -90,6 +90,7 @@ pub fn parse_message(id: &str, session: &str, data: &str) -> Parsed {
         ok: None,
         returned_chars: 0,
         thinking: tokens.reasoning,
+        seconds: 0,
         tool_calls: Vec::new(),
     })
 }

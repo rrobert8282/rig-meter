@@ -4,7 +4,8 @@ use crate::ui::{AppWindow, DayBar as UiDayBar, Tile, UsageRow};
 use crate::ui_bridge::set_list;
 use chrono::{DateTime, Local, TimeZone};
 use diesel::SqliteConnection;
-use rig_core::config::Prices;
+use rig_core::collectors::power;
+use rig_core::config::{Config, Power};
 use rig_core::db;
 use rig_core::format;
 use rig_core::usage::{
@@ -25,17 +26,18 @@ pub struct AgentsPage {
     sort_column: usize,
     sort_ascending: bool,
     skipped: Arc<AtomicU64>,
+    power: Power,
 }
 
 impl AgentsPage {
     pub fn new(
         mut conn: Option<SqliteConnection>,
         skipped: Arc<AtomicU64>,
-        prices: Prices,
+        config: &Config,
     ) -> Self {
         if let Some(conn) = conn.as_mut() {
             // Without them the default prices stay.
-            let _ = db::usage::set_prices(conn, prices);
+            let _ = db::usage::set_prices(conn, config.prices.clone());
         }
         Self {
             conn,
@@ -43,6 +45,7 @@ impl AgentsPage {
             sort_column: 0,
             sort_ascending: false,
             skipped,
+            power: config.power.clone(),
         }
     }
 
@@ -106,7 +109,7 @@ impl AgentsPage {
         });
         set_list(
             window.get_agents_local_tiles(),
-            local_tiles(&totals),
+            local_tiles(&totals, &self.power),
             |model| window.set_agents_local_tiles(model),
         );
 
@@ -197,7 +200,7 @@ fn claude_tiles(totals: &Totals, recent: &[Totals; 2]) -> Vec<Tile> {
     ]
 }
 
-fn local_tiles(totals: &Totals) -> Vec<Tile> {
+fn local_tiles(totals: &Totals, power: &Power) -> Vec<Tile> {
     let ok = totals
         .qwen_ok_pct()
         .map(|pct| format!("{} ok · ", format::percent(pct)));
@@ -223,7 +226,30 @@ fn local_tiles(totals: &Totals) -> Vec<Tile> {
                 format::short(opencode_input as f64)
             ),
         ),
+        energy_tile(totals, power),
     ]
+}
+
+/// The GPU's whole draw, idle included, while Qwen or opencode-mcp ran.
+fn energy_tile(totals: &Totals, power: &Power) -> Tile {
+    let (qwen, opencode) = (&totals.qwen, &totals.opencode);
+    let title = "Whole GPU in local runs";
+    let wh = qwen.gpu_wh.unwrap_or(0.0) + opencode.gpu_wh.unwrap_or(0.0);
+    if wh == 0.0 {
+        return tile(title, "—".into(), "no measured runs".into());
+    }
+    let output = (qwen.measured_output + opencode.measured_output) as f64;
+    let cost = power::cost(wh / 1000.0, power.price_per_kwh)
+        .map(|cost| format!(" · {}", format::money(cost, &power.currency)));
+    tile(
+        title,
+        format!("{} Wh", format::short(wh)),
+        format!(
+            "{} tokens per Wh{}",
+            format::short(output / wh),
+            cost.unwrap_or_default()
+        ),
+    )
 }
 
 fn dollars(cost: Option<f64>) -> String {

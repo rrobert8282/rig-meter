@@ -3,9 +3,11 @@
 
 use crate::chart;
 use crate::db::samples::{self, Resolution};
+use crate::db::usage;
 use crate::live::{Live, WINDOW};
+use crate::usage::Worker;
 use chrono::Utc;
-use diesel::SqliteConnection;
+use diesel::{QueryResult, SqliteConnection};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -89,6 +91,32 @@ impl History {
         if self.range == Range::Live {
             return live.values(key);
         }
+        self.cached(key, |conn, range, to| load(conn, key, range, to))
+    }
+
+    /// The share of each slot that `worker` was at work, for the same slots as `values`.
+    pub fn activity(&mut self, worker: Worker) -> Vec<f64> {
+        if self.range == Range::Live {
+            // New requests show up as they come, and ten minutes of them are few.
+            self.cache.clear();
+        }
+        let key = match worker {
+            Worker::Claude => "activity.claude",
+            Worker::Local => "activity.local",
+        };
+        self.cached(key, |conn, range, to| {
+            let from = to - range.seconds();
+            let spans = usage::activity(conn, worker, from, to)?;
+            Ok(chart::coverage(&spans, from, to, WINDOW))
+        })
+    }
+
+    /// `load` gets the range and its end, and runs once per slot.
+    fn cached(
+        &mut self,
+        key: &str,
+        load: impl FnOnce(&mut SqliteConnection, Range, i64) -> QueryResult<Vec<f64>>,
+    ) -> Vec<f64> {
         let now = Utc::now().timestamp();
         // Reload once a new slot has passed: 2.4 minutes at 24 hours, 72 at 30 days.
         if now - self.loaded_to >= self.range.seconds() / WINDOW as i64 {
@@ -99,7 +127,7 @@ impl History {
             return values.clone();
         }
         let values = match self.conn.as_mut() {
-            Some(conn) => match load(conn, key, self.range, self.loaded_to) {
+            Some(conn) => match load(conn, self.range, self.loaded_to) {
                 Ok(values) => {
                     self.error = None;
                     values
@@ -125,7 +153,7 @@ pub fn load(
     key: &str,
     range: Range,
     to: i64,
-) -> diesel::QueryResult<Vec<f64>> {
+) -> QueryResult<Vec<f64>> {
     let from = to - range.seconds();
     let minutes: Vec<(i64, f64)> = samples::rollups(conn, Resolution::Minute, key, from, to)?
         .into_iter()

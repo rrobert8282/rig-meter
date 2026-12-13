@@ -209,7 +209,7 @@ and 7 days are shown because Claude's plans limit usage over those windows; the 
 
 ```json
 {"ts": "2026-12-01T22:21:13", "project": "/home/user/code/my-app", "tool": "qwen_edit_file",
- "in_tokens": 1540, "out_tokens": 640, "attempts": 0, "status": "ok", "returned_chars": 260}
+ "in_tokens": 1540, "out_tokens": 640, "attempts": 0, "seconds": 7.5, "status": "ok", "returned_chars": 260}
 ```
 
 `ts` is local time without a zone. `status` is `ok`, `error` or `fail`. `returned_chars` is what Claude had to read back.
@@ -217,6 +217,11 @@ and 7 days are shown because Claude's plans limit usage over those windows; the 
 **Tokens saved (estimate),** as `stats.py` computes it: `in_tokens + out_tokens - returned_chars / 3.5`. That's the
 tokens Qwen handled minus what Claude read of her answer. It ignores the instructions Claude wrote and the diffs Claude
 reviewed, so it is an upper bound; the UI labels it that way.
+
+**Energy of a run:** the GPU's average power (the stored 5-second rows) over the last `seconds` before `ts`, kept in
+`run_energy` because the raw rows last 2 days. Calls queue for the one GPU and `seconds` includes the wait, so a run
+starts no earlier than the previous one ended. It's the whole card's draw, idle included, and the page says so. A run
+with samples for less than half of it, or older lines without `seconds`, stays unmeasured.
 
 The log has no id, so a record's key is `qwen:<ts>:<tool>:<in>:<out>:<returned>`; re-reading the file adds nothing.
 
@@ -301,13 +306,13 @@ They reload once a new slot has passed. Values printed as text (tiles, facts) an
 | Page | Contents |
 |---|---|
 | **Overview** | One tile per area (CPU, GPU, memory, storage, network, power) with the current value, a 10-minute sparkline and a status dot. Alert banner. Today's energy, cost and data used. |
-| **CPU & GPU** | Per-core load bars, clocks, temperatures, power, throttling markers on the chart. |
+| **CPU & GPU** | Per-core load bars, clocks, temperatures, power, throttling markers on the chart. The load charts are shaded where Claude worked and where the local model ran. |
 | **Memory & Storage** | Memory breakdown including WSL, drives with free space bars, disk throughput chart. |
 | **Network** | Live up/down chart, latency/jitter/loss chart, speed test history with a "Run now" button, data used per day. |
 | **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the last 10 minutes. |
 | **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
-| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output; Claude's cost at API prices, also for the last 5 hours and 7 days), tokens-per-day stacked bars, and a sortable table by session, model or project with context size, tool calls, failed % and cost. |
+| **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output; Claude's cost at API prices, also for the last 5 hours and 7 days; GPU energy of the local runs with tokens per Wh), tokens-per-day stacked bars, and a sortable table by session, model or project with context size, tool calls, failed % and cost. |
 | **Timeline** | What happened, newest first: alerts raised and over, hardware errors, unexpected shutdowns, sleep and wake, app crashes. |
 | **Settings** | Launch on startup and Windows notifications, on or off. |
 
@@ -380,6 +385,7 @@ process_snaps  ts, name, count, cpu_pct, mem_mb           top processes per minu
 events         id, ts, kind (alert, alert_cleared, shutdown, app_crash, …), subject, message      index on ts
 usage_records  one row per Claude request or Qwen call     columns as UsageRecord below; UNIQUE dedupe_key, index on ts
 tool_calls     id, record_id, failed                      tools Claude called                    WITHOUT ROWID
+run_energy     record_id, gpu_wh                          GPU energy of one local run
 source_offsets path, byte_offset                          incremental log reading                WITHOUT ROWID
 ```
 
@@ -535,6 +541,7 @@ pub struct UsageRecord {
     pub ok: Option<bool>,           // Qwen only
     pub returned_chars: i64,        // Qwen only
     pub thinking: i64,              // part of output
+    pub seconds: i64,               // local runs: how long it took; 0 when unknown
     pub tool_calls: Vec<String>,    // Claude only: ids, stored in tool_calls
 }
 ```
@@ -663,6 +670,7 @@ the crate.
   session grouping.
 - `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting, cost per model.
 - Thinking, tool calls and their failures, context size and the table's groupings (`agents_detail_test.rs`).
+- Run energy (queued runs, missing samples, other metrics) and activity on the charts (`runs_test.rs`).
 - `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
   values that must not flicker, a hold of 0, the events stored, newest first.
 - `collectors/event_log.rs`: each kind of event from its XML, others ignored, nothing read twice from the real log.

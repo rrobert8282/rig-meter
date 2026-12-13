@@ -125,6 +125,7 @@ fn request(line: Line) -> Parsed {
         thinking: usage
             .output_tokens_details
             .map_or(0, |details| details.thinking_tokens),
+        seconds: 0,
         tool_calls,
     })
 }

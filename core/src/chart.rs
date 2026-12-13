@@ -128,6 +128,32 @@ pub fn resample(points: &[(i64, f64)], from: i64, to: i64, slots: usize) -> Vec<
         .collect()
 }
 
+/// How much of each of `slots` equal slices of `from..to` the spans cover, 0 to 1, oldest first. Overlapping spans
+/// add up to 1 at most.
+pub fn coverage(spans: &[(i64, i64)], from: i64, to: i64, slots: usize) -> Vec<f64> {
+    let mut covered = vec![0.0; slots];
+    let slots_per_second = slots as f64 / (to - from).max(1) as f64;
+    for &(start, end) in spans {
+        let [start, end] =
+            [start, end].map(|ts| ((ts - from) as f64 * slots_per_second).clamp(0.0, slots as f64));
+        let (first, last) = (start as usize, end.ceil() as usize);
+        for (slot, total) in covered.iter_mut().enumerate().take(last).skip(first) {
+            let share = end.min(slot as f64 + 1.0) - start.max(slot as f64);
+            *total = f64::min(*total + share, 1.0);
+        }
+    }
+    covered
+}
+
+/// Values from 0 to 1 as bands behind a chart; nothing when they're all 0.
+pub fn marks_path(values: &[f64], slots: usize) -> String {
+    if values.iter().any(|&value| value > 0.0) {
+        area_path(values, slots, 1.0)
+    } else {
+        String::new()
+    }
+}
+
 /// A full-height band, 3 slots wide, marking a moment.
 pub fn marker_path(slot: usize) -> String {
     let right = slot + 3;

@@ -16,6 +16,7 @@ mod network_test;
 mod opencode_runs_test;
 mod opencode_test;
 mod processes_test;
+mod runs_test;
 mod sensors_test;
 mod startup_test;
 mod usage_test;

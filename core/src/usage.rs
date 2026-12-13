@@ -13,6 +13,20 @@ pub const DAY: i64 = 86_400;
 /// The same estimate `stats.py` uses, so both report the same savings.
 const CHARS_PER_TOKEN: f64 = 3.5;
 
+fn sum(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a + b),
+        _ => a.or(b),
+    }
+}
+
+/// Whose activity is shaded on the hardware charts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Worker {
+    Claude,
+    Local,
+}
+
 /// What a request would cost through the API, in USD.
 pub fn cost(
     prices: &Prices,
@@ -110,6 +124,11 @@ pub struct Sums {
     /// USD at API prices; `None` when no model has a price.
     #[diesel(sql_type = Nullable<Double>)]
     pub cost: Option<f64>,
+    /// What the GPU used during the runs that were measured, and the output of those runs.
+    #[diesel(sql_type = Nullable<Double>)]
+    pub gpu_wh: Option<f64>,
+    #[diesel(sql_type = BigInt)]
+    pub measured_output: i64,
 }
 
 impl Sums {
@@ -122,9 +141,9 @@ impl Sums {
         self.ok += other.ok;
         self.returned_chars += other.returned_chars;
         self.thinking += other.thinking;
-        if let Some(cost) = other.cost {
-            *self.cost.get_or_insert(0.0) += cost;
-        }
+        self.cost = sum(self.cost, other.cost);
+        self.gpu_wh = sum(self.gpu_wh, other.gpu_wh);
+        self.measured_output += other.measured_output;
     }
 }
 

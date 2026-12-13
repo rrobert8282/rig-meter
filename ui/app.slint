@@ -66,6 +66,8 @@ export component AppWindow inherits Window {
     in property <string> cpu-temp-line;
     in property <string> gpu-temp-line;
     in property <string> throttle-marks;
+    in property <string> claude-marks;
+    in property <string> local-marks;
     in property <[Fact]> cpu-facts;
     in property <[Fact]> gpu-facts;
     in property <string> cpu-note;
@@ -310,6 +312,8 @@ export component AppWindow inherits Window {
                 cpu-temp-line: root.cpu-temp-line;
                 gpu-temp-line: root.gpu-temp-line;
                 throttle-marks: root.throttle-marks;
+                claude-marks: root.claude-marks;
+                local-marks: root.local-marks;
                 cpu-facts: root.cpu-facts;
                 gpu-facts: root.gpu-facts;
                 note: root.cpu-note;

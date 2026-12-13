@@ -20,6 +20,7 @@ use rig_core::network_history::{Traffic, internet_target};
 use rig_core::notify::Notifier;
 use rig_core::sample::Sample;
 use rig_core::status::level;
+use rig_core::usage::Worker;
 use rig_core::{chart, format, thermals};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -557,12 +558,11 @@ fn show_cpu_gpu(
     // Flags are 0 or 1: an area scaled to 1 fills the chart's height wherever the CPU throttled. Over a range,
     // a slot's height is the share of its time spent throttling.
     let throttling = history.values(live, "cpu.throttling");
-    let marks = if throttling.iter().any(|&flag| flag > 0.0) {
-        chart::area_path(&throttling, WINDOW, 1.0)
-    } else {
-        String::new()
-    };
-    window.set_throttle_marks(marks.into());
+    window.set_throttle_marks(chart::marks_path(&throttling, WINDOW).into());
+    let claude = history.activity(Worker::Claude);
+    window.set_claude_marks(chart::marks_path(&claude, WINDOW).into());
+    let local = history.activity(Worker::Local);
+    window.set_local_marks(chart::marks_path(&local, WINDOW).into());
 
     let throttling = live.latest("cpu.throttling").map(|flag| {
         if flag > 0.0 {

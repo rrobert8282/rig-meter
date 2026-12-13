@@ -37,6 +37,8 @@ pub struct UsageRecord {
     pub returned_chars: i64,
     /// Part of `output`.
     pub thinking: i64,
+    /// How long a local run took; 0 when unknown.
+    pub seconds: i64,
     /// Ids of the tools this request called; stored in `tool_calls`.
     #[diesel(skip_insertion)]
     pub tool_calls: Vec<String>,

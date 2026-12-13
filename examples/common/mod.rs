@@ -5,7 +5,7 @@ use rig_core::collectors::gpu::Limit;
 use rig_core::collectors::lhm::DriveHealth;
 use rig_core::collectors::wifi::{Connection, Wifi};
 use rig_core::collectors::{Hardware, SharedHardware, SharedProcesses, speedtest};
-use rig_core::config::{Config, Prices};
+use rig_core::config::Config;
 use rig_core::db;
 use rig_core::db::models::{Event, ProcessRow, UsageRecord};
 use rig_core::history::History;
@@ -75,7 +75,7 @@ impl Rig {
             agents: AgentsPage::new(
                 Some(agents_database()),
                 Default::default(),
-                Prices::default(),
+                &Config::default(),
             ),
             power: PowerPage::new(db::open(":memory:").ok()),
             network: NetworkPage::new(
@@ -85,7 +85,7 @@ impl Rig {
             processes: ProcessesPage::new(db::open(":memory:").ok()),
             timeline: TimelinePage::new(Some(events_database())),
             settings: SettingsPage::new(None),
-            history: History::new(db::open(":memory:").ok()),
+            history: History::new(Some(agents_database())),
         };
         // Alerts show at once, so a frame can show them.
         let mut config = Config::default();
@@ -235,6 +235,7 @@ fn agents_database() -> diesel::SqliteConnection {
         output: 640,
         ok: Some(i % 4 != 0),
         returned_chars: 300,
+        seconds: 90,
         ..record(i, "qwen", "qwen")
     });
     let records: Vec<UsageRecord> = claude.chain(qwen).collect();

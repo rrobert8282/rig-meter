@@ -3,7 +3,9 @@
 use super::models::UsageRecord;
 use super::schema::{source_offsets, tool_calls, usage_records};
 use crate::config::Prices;
-use crate::usage::{self, DayRow, Grouping, OPENCODE, QWEN, Sums, TableRow, Totals};
+use crate::usage::{
+    self, CLAUDE, DayRow, Grouping, OPENCODE, QWEN, SUBAGENT, Sums, TableRow, Totals, Worker,
+};
 use diesel::dsl::sql;
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Double, Nullable, Text};
@@ -12,6 +14,9 @@ use std::collections::HashMap;
 
 /// Shared by every query: `?1` is the first second of the range, `?2` a project or NULL for all.
 const FILTER: &str = "ts >= ?1 AND (?2 IS NULL OR project = ?2)";
+
+/// Seconds.
+const CLAUDE_PAUSE: i64 = 5 * 60;
 
 const COST: &str = "token_cost(model, input, cache_write, cache_read, output)";
 /// A table row's numbers. A Qwen record is itself a call, with `ok` saying how it went; Claude's calls are the
@@ -69,6 +74,7 @@ pub fn store(
                         .eq(sql::<BigInt>("MAX(cache_read, excluded.cache_read)")),
                     usage_records::output.eq(sql::<BigInt>("MAX(output, excluded.output)")),
                     usage_records::thinking.eq(sql::<BigInt>("MAX(thinking, excluded.thinking)")),
+                    usage_records::seconds.eq(sql::<BigInt>("MAX(seconds, excluded.seconds)")),
                     usage_records::model.eq(excluded(usage_records::model)),
                 ))
                 .execute(conn)?;
@@ -145,8 +151,10 @@ pub fn totals(
     let rows: Vec<AgentSums> = diesel::sql_query(format!(
         "SELECT agent, COUNT(*) AS requests, SUM(input) AS input, SUM(cache_write) AS cache_write,
                 SUM(cache_read) AS cache_read, SUM(output) AS output, SUM(COALESCE(ok, 0)) AS ok,
-                SUM(returned_chars) AS returned_chars, SUM(thinking) AS thinking, SUM({COST}) AS cost
-         FROM usage_records WHERE {FILTER} GROUP BY agent"
+                SUM(returned_chars) AS returned_chars, SUM(thinking) AS thinking, SUM({COST}) AS cost,
+                SUM(gpu_wh) AS gpu_wh, SUM(IIF(gpu_wh IS NULL, 0, output)) AS measured_output
+         FROM usage_records LEFT JOIN run_energy ON record_id = usage_records.id
+         WHERE {FILTER} GROUP BY agent"
     ))
     .bind::<BigInt, _>(since)
     .bind::<Nullable<Text>, _>(project)
@@ -224,4 +232,37 @@ pub fn table_rows(
         .bind::<BigInt, _>(utc_offset)
         .bind::<BigInt, _>(limit)
         .load(conn)
+}
+
+/// When Claude (with its subagents) or the local model was at work between `from` and `to`, as (start, end).
+/// Claude's log only has the moment each answer came: requests up to `CLAUDE_PAUSE` apart count as one stretch.
+pub fn activity(
+    conn: &mut SqliteConnection,
+    worker: Worker,
+    from: i64,
+    to: i64,
+) -> QueryResult<Vec<(i64, i64)>> {
+    let records = usage_records::table
+        .filter(usage_records::ts.ge(from).and(usage_records::ts.lt(to)))
+        .order(usage_records::ts);
+    match worker {
+        Worker::Claude => {
+            let answers: Vec<i64> = records
+                .filter(usage_records::agent.eq_any([CLAUDE, SUBAGENT]))
+                .select(usage_records::ts)
+                .load(conn)?;
+            Ok(answers
+                .windows(2)
+                .map(|pair| (pair[0], pair[1]))
+                .filter(|(start, end)| end - start <= CLAUDE_PAUSE)
+                .collect())
+        }
+        Worker::Local => records
+            .filter(usage_records::seconds.gt(0))
+            .select((
+                usage_records::ts - usage_records::seconds,
+                usage_records::ts,
+            ))
+            .load(conn),
+    }
 }

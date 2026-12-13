@@ -19,6 +19,8 @@ struct Line {
     status: String,
     #[serde(default)]
     returned_chars: i64,
+    #[serde(default)]
+    seconds: f64,
 }
 
 /// `offset` is the machine's UTC offset, which the log's local times were written in.
@@ -52,6 +54,7 @@ pub fn parse_line(text: &str, offset: FixedOffset) -> Parsed {
         ok: Some(line.status == "ok"),
         returned_chars: line.returned_chars,
         thinking: 0,
+        seconds: line.seconds.round() as i64,
         tool_calls: Vec::new(),
     })
 }
