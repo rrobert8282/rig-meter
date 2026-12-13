@@ -123,6 +123,8 @@ impl Default for Network {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Power {
+    /// A Shelly or Tasmota plug's status, e.g. `http://192.168.1.50/rpc/Switch.GetStatus?id=0`. Empty: no plug.
+    pub plug_url: String,
     /// Everything but CPU and GPU: motherboard, RAM, drives, fans, PSU losses.
     pub baseline_watts: f64,
     pub price_per_kwh: f64,
@@ -132,6 +134,7 @@ pub struct Power {
 impl Default for Power {
     fn default() -> Self {
         Self {
+            plug_url: String::new(),
             baseline_watts: 40.0,
             price_per_kwh: 0.0,
             currency: "USD".into(),

@@ -45,7 +45,7 @@ pub struct UsageRecord {
 }
 
 /// One speed test: measurements, or the error that stopped it.
-#[derive(Debug, Clone, PartialEq, Insertable, Queryable, Selectable)]
+#[derive(Debug, Clone, Default, PartialEq, Insertable, Queryable, Selectable)]
 #[diesel(table_name = super::schema::speed_tests)]
 pub struct SpeedTest {
     pub ts: i64,

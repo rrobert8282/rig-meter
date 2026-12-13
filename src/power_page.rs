@@ -4,6 +4,7 @@ use crate::ui::{AppWindow, Bar, Tile};
 use crate::ui_bridge::set_list;
 use chrono::DateTime;
 use diesel::SqliteConnection;
+use rig_core::collectors::Hardware;
 use rig_core::collectors::power::{self, DAY};
 use rig_core::config::Config;
 use rig_core::energy::EnergyHistory;
@@ -36,6 +37,7 @@ impl PowerPage {
         live: &Live,
         history: &mut History,
         config: &Config,
+        hardware: &Hardware,
         lhm_note: &str,
     ) {
         self.refresh();
@@ -68,7 +70,7 @@ impl PowerPage {
         });
         let tiles = vec![
             Tile {
-                title: "Now (estimated)".into(),
+                title: format!("Now ({})", hardware.power_source()).into(),
                 value: system.map_or("—".into(), format::watts).into(),
                 detail: format!(
                     "CPU {} · GPU {} · base {}",
@@ -125,10 +127,16 @@ impl PowerPage {
             window.set_power_days(model)
         });
 
-        let mut notes = vec![format!(
-            "Estimated: CPU package + GPU + {} baseline (baseline_watts in config.toml).",
-            format::watts(baseline)
-        )];
+        let mut notes = Vec::new();
+        if hardware.plug_watts.is_none() {
+            if !config.power.plug_url.is_empty() {
+                notes.push("The smart plug doesn't answer.".into());
+            }
+            notes.push(format!(
+                "Estimated: CPU package + GPU + {} baseline (baseline_watts in config.toml).",
+                format::watts(baseline)
+            ));
+        }
         if price <= 0.0 {
             notes.push("Set price_per_kwh in config.toml to see costs.".into());
         }

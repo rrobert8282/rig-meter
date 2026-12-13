@@ -5,6 +5,7 @@
 //! vendors. The exception is a GPU's memory sensors, whose indices differ between NVIDIA and AMD while their names
 //! don't.
 
+use super::http;
 use crate::sample::Sample;
 use serde::Deserialize;
 use std::time::Duration;
@@ -86,12 +87,9 @@ pub struct Lhm {
 
 impl Lhm {
     pub fn new(url: &str) -> Self {
-        let config = ureq::Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .build();
         Self {
             url: url.to_owned(),
-            agent: ureq::Agent::new_with_config(config),
+            agent: http::agent(TIMEOUT),
             retry_at: 0,
         }
     }
@@ -107,15 +105,7 @@ impl Lhm {
     }
 
     fn fetch(&self) -> Result<Node, String> {
-        let mut response = self
-            .agent
-            .get(&self.url)
-            .call()
-            .map_err(|err| err.to_string())?;
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|err| err.to_string())?;
+        let text = http::get(&self.agent, &self.url)?;
         serde_json::from_str(&text).map_err(|err| format!("unexpected data.json: {err}"))
     }
 }

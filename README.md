@@ -41,7 +41,7 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | Network | Data used per day / month | GB | sum of the above | — |
 | Network | Latency to gateway and to internet host, jitter, packet loss | ms, % | ICMP ping | 5 s |
 | Network | Speed test: download, upload, loaded latency | Mbit/s, ms | Cloudflare speed endpoints | every 2 h + on demand |
-| Power | CPU W + GPU W + baseline = estimated system power | W | LHM, NVML, config | 1 s |
+| Power | System power: a smart plug, or CPU W + GPU W + baseline as an estimate | W | plug, LHM, NVML, config | 1 s (plug 5 s) |
 | Power | Energy and cost per day / month | kWh, currency | integrated from the above | — |
 | Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 1 s |
 | System | Uptime, process count | | `sysinfo` | 60 s |
@@ -53,7 +53,6 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 
 - Battery charge, charge/discharge rate and wear, if this is ever run on a laptop.
 - Public IP changes.
-- Real wall power from a smart plug with a local HTTP API (Shelly, Tasmota) instead of the estimate.
 
 ## Data sources
 
@@ -160,6 +159,11 @@ one.
 `system W = CPU package W + GPU W + baseline_watts`, stored as `power.system`. The baseline (motherboard, RAM, drives,
 fans, PSU losses) is a config value, default 40 W. The UI labels it "estimated". Without CPU power (LHM not running)
 there's no estimate; a missing GPU value counts as 0 W.
+
+**Smart plug:** with `plug_url` set to the status page of a Shelly (`http://<ip>/rpc/Switch.GetStatus?id=0`, or
+`http://<ip>/meter/0` on the first generation) or Tasmota plug (`http://<ip>/cm?cmnd=Status%208`), the background
+thread reads it every 5 seconds and its watts become `power.system`, labelled "measured". While it doesn't answer, the
+estimate takes over. Only plug in the PC, or the rest counts too. Tested against sample replies, not a real plug yet.
 
 Energy is the sum of stored rows times the time each stands for: today from 5-second raw rows, earlier days from
 1-minute rollups. A sleeping or closed PC writes no rows, so gaps count nothing. Days are local days. Cost is energy ×
@@ -309,11 +313,11 @@ They reload once a new slot has passed. Values printed as text (tiles, facts) an
 | **CPU & GPU** | Per-core load bars, clocks, temperatures, power, throttling markers on the chart. The load charts are shaded where Claude worked and where the local model ran. |
 | **Memory & Storage** | Memory breakdown including WSL, drives with free space bars, disk throughput chart. |
 | **Network** | Live up/down chart, latency/jitter/loss chart, speed test history with a "Run now" button, data used per day. |
-| **Power** | Estimated system W split into CPU / GPU / baseline, kWh and cost per day and month. |
+| **Power** | System W, measured or estimated, with the CPU and GPU parts, kWh and cost per day and month. |
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the last 10 minutes. |
 | **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
 | **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output; Claude's cost at API prices, also for the last 5 hours and 7 days; GPU energy of the local runs with tokens per Wh), tokens-per-day stacked bars, and a sortable table by session, model or project with context size, tool calls, failed % and cost. |
-| **Timeline** | What happened, newest first: alerts raised and over, hardware errors, unexpected shutdowns, sleep and wake, app crashes. |
+| **Timeline** | The last 7 days next to the 7 before: energy, hottest CPU and GPU minute, median download, packet loss, agent output. Below, what happened, newest first: alerts raised and over, hardware errors, unexpected shutdowns, sleep and wake, app crashes. |
 | **Settings** | Launch on startup and Windows notifications, on or off. |
 
 ### Style
@@ -477,7 +481,8 @@ core/
       agents/          the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
       gpu.rs           NVML (NVIDIA)
       lhm.rs           LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
-      power.rs         system power estimate, energy and cost maths
+      plug.rs          the smart plug; http.rs has the requests it shares with lhm.rs
+      power.rs         system power, energy and cost maths
       background.rs    the background thread: what's too slow for the one-second beat
       event_log.rs     the Windows event log
       wifi.rs          the Wi-Fi connection
@@ -493,7 +498,8 @@ core/
       events.rs        alerts and Windows events
       network.rs       speed test history; traffic sums per day
       processes.rs     process snapshots
-      maintenance.rs   rollups and retention
+      maintenance.rs   rollups, retention and the energy of local runs
+      weekly.rs        one week in a few numbers, for the Timeline
       writer.rs        the writer thread and the 5-second averager
   migrations/          Diesel migrations
   tests/
@@ -582,6 +588,7 @@ plan_down_mbps = 0         # 0 = no speed alert
 plan_up_mbps = 0
 
 [power]
+plug_url = ''              # a Shelly or Tasmota plug's status; empty = estimate
 baseline_watts = 40
 price_per_kwh = 0.0
 currency = 'USD'          # only a label next to costs
@@ -679,6 +686,7 @@ the crate.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.
 - `history.rs`: pill order, a day of minute rollups into slots with the gaps left empty, Live reading memory.
+- Smart plug replies (Shelly, Tasmota, broken) and the weekly numbers (`plug_and_week_test.rs`).
 - Collectors: smoke tests against the real Windows APIs (they run on Windows through WSL interop).
 - The UI itself isn't unit-tested; keep logic out of `ui_bridge.rs` and the `.slint` files so it doesn't need to be.
 - To look at a page without a screen, `examples/snapshot.rs` renders it offscreen (Slint's software renderer) with

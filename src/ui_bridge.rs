@@ -316,7 +316,7 @@ fn show(window: &AppWindow, state: &mut State) {
             let today = state.pages.network.today();
             window.set_network_tile(network_tile(live, history, config, today));
             let today_kwh = state.pages.power.today_kwh();
-            window.set_power_tile(power_tile(live, history, today_kwh, config));
+            window.set_power_tile(power_tile(live, history, today_kwh, &hardware, config));
         }
         CPU => show_cpu_gpu(window, live, history, &hardware, config),
         MEMORY_STORAGE => show_memory_storage(window, live, history, &hardware, config),
@@ -324,10 +324,14 @@ fn show(window: &AppWindow, state: &mut State) {
             .pages
             .network
             .show(window, live, history, &hardware, config),
-        POWER => state
-            .pages
-            .power
-            .show(window, live, history, config, &lhm_note(&hardware)),
+        POWER => state.pages.power.show(
+            window,
+            live,
+            history,
+            config,
+            &hardware,
+            &lhm_note(&hardware),
+        ),
         THERMALS => show_thermals(window, live, &hardware, config),
         PROCESSES => {
             let top = state.top.lock().map(|top| top.clone()).unwrap_or_default();
@@ -409,7 +413,13 @@ fn gpu_tile(live: &Live, history: &mut History, hardware: &Hardware, config: &Co
     }
 }
 
-fn power_tile(live: &Live, history: &mut History, today_kwh: Option<f64>, config: &Config) -> Tile {
+fn power_tile(
+    live: &Live,
+    history: &mut History,
+    today_kwh: Option<f64>,
+    hardware: &Hardware,
+    config: &Config,
+) -> Tile {
     let watts = history.values(live, "power.system");
     let today = today_kwh.map(|kwh| {
         let cost = rig_core::collectors::power::cost(kwh, config.power.price_per_kwh)
@@ -422,7 +432,7 @@ fn power_tile(live: &Live, history: &mut History, today_kwh: Option<f64>, config
         chart::scale(&watts, config.power.baseline_watts + 50.0),
     );
     Tile {
-        title: "Power (estimated)".into(),
+        title: format!("Power ({})", hardware.power_source()).into(),
         value: or_dash(live.latest("power.system").map(format::watts)),
         detail: today.unwrap_or_default().into(),
         line,

@@ -7,7 +7,10 @@ use rig_core::collectors::wifi::{Connection, Wifi};
 use rig_core::collectors::{Hardware, SharedHardware, SharedProcesses, speedtest};
 use rig_core::config::Config;
 use rig_core::db;
+use rig_core::db::maintenance;
 use rig_core::db::models::{Event, ProcessRow, UsageRecord};
+use rig_core::db::samples::{self, MetricIds};
+use rig_core::db::weekly::WEEK;
 use rig_core::history::History;
 use rig_core::sample::{Sample, unix_now};
 use rig_meter::agents_page::AgentsPage;
@@ -83,7 +86,7 @@ impl Rig {
                 speedtest::spawn(0, None, db_sender),
             ),
             processes: ProcessesPage::new(db::open(":memory:").ok()),
-            timeline: TimelinePage::new(Some(events_database())),
+            timeline: TimelinePage::new(Some(events_database()), &Config::default()),
             settings: SettingsPage::new(None),
             history: History::new(Some(agents_database())),
         };
@@ -264,7 +267,25 @@ fn events_database() -> diesel::SqliteConnection {
         event(400, "wake", "Woke up"),
     ];
     db::events::store(&mut conn, &events, &[]).expect("events are stored");
+    store_weeks(&mut conn);
     conn
+}
+
+/// One hour of power, heat and packet loss in each of the last two weeks.
+fn store_weeks(conn: &mut diesel::SqliteConnection) {
+    let now = unix_now();
+    let mut batch = Vec::new();
+    for (week_ago, watts, celsius) in [(1, 190.0, 81.0), (0, 240.0, 78.0)] {
+        let start = now - week_ago * WEEK - 7_200;
+        for ts in (start..start + 3_600).step_by(60) {
+            batch.push(Sample::new("power.system", ts, watts));
+            batch.push(Sample::new("cpu.package.temp", ts, celsius));
+            batch.push(Sample::new("gpu.temp", ts, celsius - 10.0));
+            batch.push(Sample::new("ping.1.1.1.1.loss", ts, 0.4));
+        }
+    }
+    samples::insert(conn, &mut MetricIds::default(), &batch).expect("samples are stored");
+    maintenance::run(conn, now).expect("maintenance runs");
 }
 
 fn processes() -> Vec<ProcessRow> {

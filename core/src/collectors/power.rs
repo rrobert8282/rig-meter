@@ -1,6 +1,6 @@
-//! Estimated system power, and the energy and cost it adds up to.
+//! System power, and the energy and cost it adds up to.
 //!
-//! `system W = CPU package W + GPU W + baseline`. Energy comes from stored rows, each standing for a fixed slice of
+//! `system W` is what a smart plug measures, or else an estimate: `CPU package W + GPU W + baseline`. Energy comes from stored rows, each standing for a fixed slice of
 //! time (5 s raw rows, 1-minute rollups). A sleeping or closed PC writes no rows, so a gap never counts.
 
 use crate::sample::Sample;
@@ -8,15 +8,19 @@ use std::collections::BTreeMap;
 
 pub const DAY: i64 = 86_400;
 
-/// Adds `power.system` to a batch that has the CPU's package power. Without it there's no estimate: the CPU is
-/// the part that changes most. A missing GPU value counts as 0 W (integrated, or no reading).
-pub fn add_estimate(batch: &mut Vec<Sample>, ts: i64, baseline_watts: f64) {
+/// Adds `power.system` to a batch: `measured`, or the estimate when the batch has the CPU's package power. Without
+/// that there's none: the CPU is the part that changes most. A missing GPU value counts as 0 W (integrated, or no
+/// reading).
+pub fn add_system(batch: &mut Vec<Sample>, ts: i64, measured: Option<f64>, baseline_watts: f64) {
     let value = |key: &str| batch.iter().find(|s| s.key == key).map(|s| s.value);
-    if let Some(system) = estimate(
-        value("cpu.package.power"),
-        value("gpu.power"),
-        baseline_watts,
-    ) {
+    let estimate = || {
+        estimate(
+            value("cpu.package.power"),
+            value("gpu.power"),
+            baseline_watts,
+        )
+    };
+    if let Some(system) = measured.or_else(estimate) {
         batch.push(Sample::new("power.system", ts, system));
     }
 }

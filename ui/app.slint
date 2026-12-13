@@ -122,6 +122,7 @@ export component AppWindow inherits Window {
     callback processes-pick(float);
     callback processes-now();
 
+    in property <[Tile]> week-tiles;
     in property <[EventRow]> timeline-rows;
     in property <string> timeline-note;
 
@@ -417,6 +418,7 @@ export component AppWindow inherits Window {
 
             if root.current-page == 8: TimelinePage {
                 vertical-stretch: 1;
+                weeks: root.week-tiles;
                 rows: root.timeline-rows;
                 note: root.timeline-note;
             }

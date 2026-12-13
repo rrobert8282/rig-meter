@@ -5,9 +5,11 @@ pub mod background;
 pub mod disk_io;
 pub mod event_log;
 pub mod gpu;
+mod http;
 pub mod lhm;
 mod pdh;
 pub mod ping;
+pub mod plug;
 pub mod power;
 pub mod processes;
 pub mod speedtest;
@@ -43,6 +45,8 @@ pub struct Hardware {
     pub gpu_power_limit: Option<f64>,
     /// What holds the GPU's clock back right now.
     pub gpu_limit: Option<gpu::Limit>,
+    /// What the smart plug measures, while there is one and it answers.
+    pub plug_watts: Option<f64>,
     /// `None` while not connected.
     pub wifi: Option<wifi::Wifi>,
 }
@@ -57,6 +61,16 @@ pub enum LhmState {
 }
 
 pub type SharedHardware = Arc<Mutex<Hardware>>;
+impl Hardware {
+    /// Where the system's power comes from.
+    pub fn power_source(&self) -> &'static str {
+        match self.plug_watts {
+            Some(_) => "measured",
+            None => "estimated",
+        }
+    }
+}
+
 /// The busiest and largest processes as of the last read.
 pub type SharedProcesses = Arc<Mutex<Vec<ProcessRow>>>;
 
@@ -130,7 +144,8 @@ fn run(
             }
         }
         poll_lhm(&mut lhm, ts, gpu.is_none(), &hardware, &mut batch);
-        power::add_estimate(&mut batch, ts, baseline_watts);
+        let measured = hardware.lock().ok().and_then(|shared| shared.plug_watts);
+        power::add_system(&mut batch, ts, measured, baseline_watts);
         let _ = db.send(Message::Samples(batch.clone()));
         if ui.send(batch).is_err() {
             return;

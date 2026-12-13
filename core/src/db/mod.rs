@@ -8,6 +8,7 @@ pub mod processes;
 pub mod samples;
 pub mod schema;
 pub mod usage;
+pub mod weekly;
 pub mod writer;
 
 use crate::config::Prices;

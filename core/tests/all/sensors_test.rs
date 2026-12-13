@@ -1,5 +1,5 @@
 use rig_core::collectors::lhm::{Node, Reading, flatten, map, parse_value};
-use rig_core::collectors::power::{DAY, add_estimate, cost, estimate, kwh, kwh_per_day};
+use rig_core::collectors::power::{DAY, add_system, cost, estimate, kwh, kwh_per_day};
 use rig_core::db::{self, maintenance, samples::MetricIds};
 use rig_core::energy::{CHART_DAYS, EnergyHistory, load_energy};
 use rig_core::live::Live;
@@ -218,10 +218,10 @@ fn test_power_estimate() {
         Sample::new("cpu.package.power", TS, 30.0),
         Sample::new("gpu.power", TS, 20.0),
     ];
-    add_estimate(&mut batch, TS, 40.0);
+    add_system(&mut batch, TS, None, 40.0);
     assert_eq!(value(&batch, "power.system"), Some(90.0));
     let mut batch = vec![Sample::new("gpu.power", TS, 20.0)];
-    add_estimate(&mut batch, TS, 40.0);
+    add_system(&mut batch, TS, None, 40.0);
     assert_eq!(value(&batch, "power.system"), None);
 }
 

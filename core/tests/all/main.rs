@@ -15,6 +15,7 @@ mod history_test;
 mod network_test;
 mod opencode_runs_test;
 mod opencode_test;
+mod plug_and_week_test;
 mod processes_test;
 mod runs_test;
 mod sensors_test;

@@ -801,10 +801,43 @@ export component AgentsPage inherits VerticalLayout {
 }
 
 export component TimelinePage inherits VerticalLayout {
+    // The last 7 days, each with the 7 before as its detail.
+    in property <[Tile]> weeks;
     in property <[EventRow]> rows;
     in property <string> note;
 
     spacing: Theme.spacing;
+
+    Card {
+        title: "Last 7 days, and the 7 before";
+        vertical-stretch: 0;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            for tile in root.weeks: VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text {
+                    text: tile.title;
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+                Text {
+                    text: tile.value;
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: tile.detail;
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+        }
+    }
 
     Card {
         title: "Events";

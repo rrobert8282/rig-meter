@@ -85,7 +85,7 @@ fn main() -> Result<(), slint::PlatformError> {
         power: PowerPage::new(open_database().ok()),
         network: NetworkPage::new(open_database().ok(), speedtest),
         processes: ProcessesPage::new(open_database().ok()),
-        timeline: TimelinePage::new(open_database().ok()),
+        timeline: TimelinePage::new(open_database().ok(), &config),
         settings: SettingsPage::new(Startup::for_this_app().ok()),
         history: History::new(open_database().ok()),
     };
@@ -93,6 +93,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let events_read_to = offsets.remove(event_log::OFFSET_KEY);
     background::spawn(
         events_read_to.map(|micros| micros as i64),
+        config.power.plug_url.clone(),
         hardware.clone(),
         ui_sender.clone(),
         db_sender.clone(),
