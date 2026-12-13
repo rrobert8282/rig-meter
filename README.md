@@ -440,7 +440,9 @@ migrations/            Diesel migrations
 tools/
   install.sh           build, back up the data, update the desktop .exe
   make_icon.py         draws ui/icon.png and ui/icon.ico
-tests/                 integration tests, fixtures/ for sample input
+tests/
+  all/                 the integration tests, one program: a file per area, listed in main.rs
+  fixtures/            sample input
 ```
 
 ### Threads
@@ -563,6 +565,10 @@ standard library; run it again after changing the design. `build.rs` embeds `ui/
 `embed-resource` (mingw's `windres`), and the window uses `ui/icon.png`.
 
 ## Testing
+
+The tests are one program, `tests/all`: a file directly in `tests/` would link its own copy of the whole app. Run one
+area with `cargo test alerts_test`. In `target/`, a test build takes about 2.3 GB and a release build about 1.5 GB.
+Updating crates or Rust leaves old builds behind; `cargo clean` removes everything.
 
 - `collectors/agents/*`: parse sample lines: usage lines, non-assistant lines, unknown fields, a broken line, missing
   optional fields, subagent and `<synthetic>` lines, timestamps with an offset, Qwen local times.

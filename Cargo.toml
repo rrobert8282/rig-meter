@@ -3,6 +3,16 @@ name = "rig-meter"
 version = "0.1.0"
 edition = "2024"
 
+# The tests are all in tests/all: without this, cargo links two more programs with no tests in them.
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "rig-meter"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 diesel = { version = "2.4.0", default-features = false, features = ["sqlite"] }
@@ -31,7 +41,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Full debug info put ~400 MB in every test .exe, and each file in tests/ is its own .exe: target/ passed 20 GB.
+# Full debug info, mostly from dependencies, adds ~300 MB to every .exe.
 # Line tables keep file and line numbers in our panics and backtraces.
 [profile.dev]
 debug = "line-tables-only"
