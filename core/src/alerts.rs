@@ -3,6 +3,9 @@
 //! A breach must last `hold_seconds` before its alert shows, and an alert must be clear for as long before it goes,
 //! so a value hovering at its limit can't make the banner flicker. Raising and clearing are stored as events.
 
+use crate::collectors::Hardware;
+use crate::collectors::gpu::Limit;
+use crate::collectors::lhm::DriveHealth;
 use crate::config::Config;
 use crate::db::models::{Event, SpeedTest};
 use crate::format;
@@ -36,7 +39,12 @@ pub enum Change {
 }
 
 /// Everything past its limit in the latest readings.
-pub fn breaches(live: &Live, config: &Config, last_test: Option<&SpeedTest>) -> Vec<Breach> {
+pub fn breaches(
+    live: &Live,
+    hardware: &Hardware,
+    config: &Config,
+    last_test: Option<&SpeedTest>,
+) -> Vec<Breach> {
     let limits = &config.alerts;
     let mut found = Vec::new();
 
@@ -60,6 +68,14 @@ pub fn breaches(live: &Live, config: &Config, last_test: Option<&SpeedTest>) -> 
             Level::Warning,
         ));
     }
+    if hardware.gpu_limit == Some(Limit::Heat) {
+        found.push(Breach::new(
+            "gpu.throttling",
+            "GPU is throttling from heat".into(),
+            Level::Warning,
+        ));
+    }
+    found.extend(hardware.drives.iter().flat_map(drive_breaches));
     for drive in live.names("drive") {
         let id = format!("drive.{drive}.used_pct");
         let Some(free) = live.latest(&id).map(|used| 100.0 - used) else {
@@ -110,6 +126,38 @@ pub fn breaches(live: &Live, config: &Config, last_test: Option<&SpeedTest>) -> 
                 Level::Warning,
             ));
         }
+    }
+    found
+}
+
+/// A drive against the limits its maker set.
+fn drive_breaches(drive: &DriveHealth) -> Vec<Breach> {
+    let mut found = Vec::new();
+    let name = &drive.name;
+    if let (Some(temp), Some(limit)) = (drive.temp, drive.temp_limit)
+        && temp >= limit
+    {
+        found.push(Breach::new(
+            format!("{name}.temp"),
+            format!(
+                "{name} at {} (limit {})",
+                format::celsius(temp),
+                format::celsius(limit)
+            ),
+            Level::Critical,
+        ));
+    }
+    if let (Some(spare), Some(limit)) = (drive.spare_pct, drive.spare_limit)
+        && spare <= limit
+    {
+        found.push(Breach::new(
+            format!("{name}.spare"),
+            format!(
+                "{name} is wearing out: {} spare blocks left",
+                format::percent(spare)
+            ),
+            Level::Critical,
+        ));
     }
     found
 }

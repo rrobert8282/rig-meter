@@ -30,7 +30,7 @@ document: each phase updates it, so this file can go once everything is merged.
 - **GPU** from NVML: memory clock, power limit, and why the clock is held back (power, heat).
 - **WSL disk:** size of each distro's `.vhdx`, found through the registry (`HKCU\...\Lxss`). A file size read doesn't
   wake WSL.
-- **Wi-Fi** (`wlanapi`): signal, link speed, band and network name, on the Network page, only while connected.
+- **Wi-Fi** (`wlanapi`): signal, link speed, channel and network name, on the Network page, only while connected.
   This PC is on Ethernet, so only "not connected" can be checked now; connected is tested later.
 
 ### 3. Agents: more from the logs already read

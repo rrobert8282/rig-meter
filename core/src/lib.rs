@@ -12,6 +12,7 @@ pub mod history;
 pub mod live;
 pub mod network_history;
 pub mod notify;
+mod registry;
 pub mod sample;
 pub mod startup;
 pub mod status;

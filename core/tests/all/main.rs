@@ -9,6 +9,7 @@ mod config_test;
 mod db_test;
 mod event_log_test;
 mod format_test;
+mod hardware_test;
 mod history_test;
 mod network_test;
 mod opencode_runs_test;

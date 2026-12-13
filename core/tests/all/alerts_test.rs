@@ -1,4 +1,5 @@
 use rig_core::alerts::{Alerts, Breach, Change, breaches, event};
+use rig_core::collectors::Hardware;
 use rig_core::config::Config;
 use rig_core::db::models::{Event, SpeedTest};
 use rig_core::db::{self, events};
@@ -55,7 +56,7 @@ fn test_breaches_at_their_limits() {
         ("ping.1.1.1.1.loss", 2.0),
         ("ping.gateway.loss", 1.9),
     ]);
-    let found = breaches(&readings, &config, None);
+    let found = breaches(&readings, &Hardware::default(), &config, None);
     // At the temperature limit counts; a drive at exactly 10 % free doesn't (under the limit does).
     assert_eq!(
         ids(&found),
@@ -73,25 +74,46 @@ fn test_breaches_at_their_limits() {
     assert_eq!(found[3].level, Level::Critical);
     assert_eq!(found[1].level, Level::Warning);
 
-    assert!(breaches(&live(&[]), &config, None).is_empty());
+    assert!(breaches(&live(&[]), &Hardware::default(), &config, None).is_empty());
 }
 
 #[test]
 fn test_slow_speed_test_needs_a_plan() {
     let mut config = Config::default();
     // No plan set: no speed alert, however slow.
-    assert!(breaches(&live(&[]), &config, Some(&speed_test(1.0))).is_empty());
+    assert!(
+        breaches(
+            &live(&[]),
+            &Hardware::default(),
+            &config,
+            Some(&speed_test(1.0))
+        )
+        .is_empty()
+    );
 
     config.network.plan_down_mbps = 200;
-    assert!(breaches(&live(&[]), &config, Some(&speed_test(100.0))).is_empty());
-    let found = breaches(&live(&[]), &config, Some(&speed_test(99.0)));
+    assert!(
+        breaches(
+            &live(&[]),
+            &Hardware::default(),
+            &config,
+            Some(&speed_test(100.0))
+        )
+        .is_empty()
+    );
+    let found = breaches(
+        &live(&[]),
+        &Hardware::default(),
+        &config,
+        Some(&speed_test(99.0)),
+    );
     assert_eq!(ids(&found), ["speedtest"]);
     // A failed test measured nothing: not "slow".
     let failed = SpeedTest {
         down_mbps: None,
         ..speed_test(0.0)
     };
-    assert!(breaches(&live(&[]), &config, Some(&failed)).is_empty());
+    assert!(breaches(&live(&[]), &Hardware::default(), &config, Some(&failed)).is_empty());
 }
 
 #[test]

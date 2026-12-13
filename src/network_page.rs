@@ -5,9 +5,10 @@ use crate::ui::{AppWindow, Bar, Fact, Tile};
 use crate::ui_bridge::{busiest_interface, set_list};
 use chrono::{DateTime, Datelike, Local};
 use diesel::SqliteConnection;
-use rig_core::collectors::ping;
 use rig_core::collectors::power::DAY;
 use rig_core::collectors::speedtest::Control;
+use rig_core::collectors::wifi::Wifi;
+use rig_core::collectors::{Hardware, ping};
 use rig_core::config::Config;
 use rig_core::db::models::SpeedTest;
 use rig_core::history::{History, Range};
@@ -15,6 +16,8 @@ use rig_core::live::{Live, WINDOW};
 use rig_core::network_history::{NetworkHistory, Traffic, speed_test_text, target_label};
 use rig_core::{chart, format, status};
 
+/// About −75 dBm: below it the link slows down.
+const WEAK_SIGNAL_PCT: f64 = 50.0;
 /// The latency chart draws at most this many targets.
 const CHART_TARGETS: usize = 3;
 
@@ -50,6 +53,7 @@ impl NetworkPage {
         window: &AppWindow,
         live: &Live,
         history: &mut History,
+        hardware: &Hardware,
         config: &Config,
     ) {
         self.history.refresh();
@@ -63,6 +67,8 @@ impl NetworkPage {
         set_list(window.get_network_tiles(), tiles, |model| {
             window.set_network_tiles(model)
         });
+        let wifi = hardware.wifi.as_ref().map(wifi_text);
+        window.set_wifi(wifi.unwrap_or_default().into());
 
         let (down, up) = match &interface {
             Some(name) => (
@@ -218,6 +224,31 @@ fn ping_tile(live: &Live, target: &str, config: &Config) -> Tile {
         level: loss.map_or(0, |pct| status::level(pct, limit / 2.0, limit) as i32),
         ..Default::default()
     }
+}
+
+/// "Wi-Fi Home · signal 78% · channel 36 · link ↓ 866 Mbit/s ↑ 780 Mbit/s".
+fn wifi_text(wifi: &Wifi) -> String {
+    let Wifi::Connected(connection) = wifi else {
+        return "Wi-Fi connected. Windows shows its signal only to apps with location access \
+                (Settings → Privacy & security → Location)."
+            .into();
+    };
+    let weak = if connection.signal_pct < WEAK_SIGNAL_PCT {
+        " (weak)"
+    } else {
+        ""
+    };
+    let channel = connection
+        .channel
+        .map(|channel| format!(" · channel {channel}"))
+        .unwrap_or_default();
+    format!(
+        "Wi-Fi {} · signal {}{weak}{channel} · link ↓ {} ↑ {}",
+        connection.network,
+        format::percent(connection.signal_pct),
+        format::mbit(connection.down_mbps),
+        format::mbit(connection.up_mbps)
+    )
 }
 
 fn speed_test_tile(last: Option<&SpeedTest>) -> Tile {

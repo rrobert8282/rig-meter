@@ -9,6 +9,8 @@ use crate::settings_page::SettingsPage;
 use crate::timeline_page::TimelinePage;
 use crate::ui::{Alert, AppWindow, Bar, Fact, ThermalRow, Tile};
 use rig_core::alerts::{self, Alerts, Change};
+use rig_core::collectors::gpu::Limit;
+use rig_core::collectors::lhm::DriveHealth;
 use rig_core::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
 use rig_core::config::Config;
 use rig_core::db::writer::Message;
@@ -244,7 +246,8 @@ pub fn start(
 fn check_alerts(window: &AppWindow, state: &mut State) {
     let now = state.live.now();
     let last_test = state.pages.network.last_test().cloned();
-    let breaches = alerts::breaches(&state.live, &state.config, last_test.as_ref());
+    let hardware = read(&state.hardware);
+    let breaches = alerts::breaches(&state.live, &hardware, &state.config, last_test.as_ref());
     let hold = i64::from(state.config.alerts.hold_seconds);
     let changes = state.alerts.update(now, breaches, hold);
     let active = state.alerts.active();
@@ -300,11 +303,7 @@ fn notify(state: &mut State, changes: &[Change], all_clear: bool) {
 fn show(window: &AppWindow, state: &mut State) {
     let live = &state.live;
     let history = &mut state.pages.history;
-    let hardware = state
-        .hardware
-        .lock()
-        .map(|hardware| hardware.clone())
-        .unwrap_or_default();
+    let hardware = read(&state.hardware);
     let config = &state.config;
     match window.get_current_page() {
         OVERVIEW => {
@@ -319,8 +318,11 @@ fn show(window: &AppWindow, state: &mut State) {
             window.set_power_tile(power_tile(live, history, today_kwh, config));
         }
         CPU => show_cpu_gpu(window, live, history, &hardware, config),
-        MEMORY_STORAGE => show_memory_storage(window, live, history, config),
-        NETWORK => state.pages.network.show(window, live, history, config),
+        MEMORY_STORAGE => show_memory_storage(window, live, history, &hardware, config),
+        NETWORK => state
+            .pages
+            .network
+            .show(window, live, history, &hardware, config),
         POWER => state
             .pages
             .power
@@ -341,6 +343,13 @@ fn show(window: &AppWindow, state: &mut State) {
         .error()
         .map(|error| format!("Couldn't read history: {error}"));
     window.set_history_error(error.unwrap_or_default().into());
+}
+
+fn read(hardware: &SharedHardware) -> Hardware {
+    hardware
+        .lock()
+        .map(|hardware| hardware.clone())
+        .unwrap_or_default()
 }
 
 /// Empty while LHM answers, or before the first try.
@@ -601,14 +610,35 @@ fn show_cpu_gpu(
             Some(source) => format!("{name} ({source})"),
             None => name,
         });
+    let gpu_power = live.latest("gpu.power").map(|watts| {
+        let limit = hardware
+            .gpu_power_limit
+            .map(|limit| format!(" of {}", format::watts(limit)))
+            .unwrap_or_default();
+        format!("{}{limit}", format::watts(watts))
+    });
+    let gpu_limit = match hardware.gpu_limit {
+        Some(Limit::Power) => "Power limit",
+        Some(Limit::Heat) => "Heat",
+        None => "Nothing",
+    };
     let gpu_facts = vec![
         fact("Model", gpu_name),
         fact("Load", live.latest("gpu.load").map(format::percent)),
         fact("Memory", vram),
         fact("Clock", live.latest("gpu.clock").map(format::clock)),
+        fact(
+            "Memory clock",
+            live.latest("gpu.memory_clock").map(format::clock),
+        ),
         fact("Temperature", live.latest("gpu.temp").map(format::celsius)),
-        fact("Power", live.latest("gpu.power").map(format::watts)),
+        fact("Power", gpu_power),
         fact("Fan", live.latest("gpu.fan").map(format::percent)),
+        // Only NVML says what limits the clock, and it always reports the power limit too.
+        fact(
+            "Clock held back by",
+            hardware.gpu_power_limit.map(|_| gpu_limit.to_owned()),
+        ),
     ];
     set_list(window.get_gpu_facts(), gpu_facts, |model| {
         window.set_gpu_facts(model)
@@ -672,7 +702,13 @@ fn show_thermals(window: &AppWindow, live: &Live, hardware: &Hardware, config: &
     window.set_thermals_note(note.into());
 }
 
-fn show_memory_storage(window: &AppWindow, live: &Live, history: &mut History, config: &Config) {
+fn show_memory_storage(
+    window: &AppWindow,
+    live: &Live,
+    history: &mut History,
+    hardware: &Hardware,
+    config: &Config,
+) {
     let mb = |key: &str| live.latest(key).map(|mb| format::bytes(mb * MB));
     let committed = live
         .latest("memory.committed")
@@ -728,6 +764,21 @@ fn show_memory_storage(window: &AppWindow, live: &Live, history: &mut History, c
         window.set_drives(model)
     });
 
+    let mut health: Vec<Fact> = hardware.drives.iter().map(drive_fact).collect();
+    health.extend(live.names("wsl_disk").iter().map(|distro| {
+        let key = format!("wsl_disk.{distro}.gb");
+        let size = live.latest(&key).map(|gb| {
+            let growth = growth(&history.values(live, &key))
+                .map(|gb| format!(" ({} {})", history.range().span(), signed_bytes(gb * GB)))
+                .unwrap_or_default();
+            format!("{}{growth}", format::bytes(gb * GB))
+        });
+        fact(&format!("WSL disk, {distro}"), size)
+    }));
+    set_list(window.get_drive_facts(), health, |model| {
+        window.set_drive_facts(model)
+    });
+
     let read = history.values(live, "disk.total.read");
     let write = history.values(live, "disk.total.write");
     let max = chart::scale(&read, 1.0).max(chart::scale(&write, 1.0));
@@ -756,6 +807,37 @@ fn show_memory_storage(window: &AppWindow, live: &Live, history: &mut History, c
     set_list(window.get_disk_facts(), disks, |model| {
         window.set_disk_facts(model)
     });
+}
+
+/// How much a series grew from its first to its last value, if it did at all.
+fn growth(values: &[f64]) -> Option<f64> {
+    let mut known = values.iter().filter(|value| !value.is_nan());
+    let first = known.next()?;
+    let last = known.next_back()?;
+    (first != last).then_some(last - first)
+}
+
+fn signed_bytes(value: f64) -> String {
+    let sign = if value < 0.0 { "−" } else { "+" };
+    format!("{sign}{}", format::bytes(value.abs()))
+}
+
+/// "98% life · 100% spare · 15.5 TB written · 47 °C", with what the drive reports.
+fn drive_fact(drive: &DriveHealth) -> Fact {
+    let parts = [
+        drive
+            .life_pct
+            .map(|pct| format!("{} life", format::percent(pct))),
+        drive
+            .spare_pct
+            .map(|pct| format!("{} spare", format::percent(pct))),
+        drive
+            .written_gb
+            .map(|gb| format!("{} written", format::bytes(gb * GB))),
+        drive.temp.map(format::celsius),
+    ];
+    let known: Vec<String> = parts.into_iter().flatten().collect();
+    fact(&drive.name, (!known.is_empty()).then(|| known.join(" · ")))
 }
 
 fn core_count(live: &Live) -> usize {

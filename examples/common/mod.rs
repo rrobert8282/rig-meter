@@ -1,7 +1,10 @@
 //! What the snapshot and bench examples share: an offscreen window on a clock they move by hand, and made-up
 //! readings that change every second.
 
-use rig_core::collectors::{SharedHardware, SharedProcesses, speedtest};
+use rig_core::collectors::gpu::Limit;
+use rig_core::collectors::lhm::DriveHealth;
+use rig_core::collectors::wifi::{Connection, Wifi};
+use rig_core::collectors::{Hardware, SharedHardware, SharedProcesses, speedtest};
 use rig_core::config::Config;
 use rig_core::db;
 use rig_core::db::models::{Event, ProcessRow};
@@ -20,6 +23,7 @@ use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, Timer, VecModel};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
@@ -88,7 +92,7 @@ impl Rig {
             received,
             config,
             pages,
-            SharedHardware::default(),
+            SharedHardware::new(Mutex::new(hardware())),
             top,
             mpsc::channel().0,
         );
@@ -140,6 +144,8 @@ fn readings(t: i64) -> Vec<Sample> {
         Sample::new("memory.used", t, wave(90.0, 9_000.0, 24_000.0)),
         Sample::new("net.Ethernet.down", t, wave(13.0, 0.01, 480.0)),
         Sample::new("net.Ethernet.up", t, wave(17.0, 0.01, 40.0)),
+        Sample::new("gpu.memory_clock", t, 1_400.0),
+        Sample::new("wsl_disk.Ubuntu.gb", t, 36.8),
         Sample::new("drive.C:.used_pct", t, 71.0),
         Sample::new("drive.C:.free_gb", t, 270.0),
         Sample::new("drive.C:.total_gb", t, 930.0),
@@ -165,6 +171,32 @@ fn readings(t: i64) -> Vec<Sample> {
         batch.push(Sample::new("ping.1.1.1.1.loss", t, 2.5));
     }
     batch
+}
+
+fn hardware() -> Hardware {
+    Hardware {
+        gpu_name: Some("NVIDIA GeForce RTX 4080".into()),
+        gpu_source: Some("NVML"),
+        gpu_power_limit: Some(340.0),
+        gpu_limit: Some(Limit::Power),
+        drives: vec![DriveHealth {
+            name: "Samsung SSD 970 EVO 1TB".into(),
+            temp: Some(47.0),
+            temp_limit: Some(84.0),
+            life_pct: Some(84.0),
+            spare_pct: Some(50.0),
+            spare_limit: Some(10.0),
+            written_gb: Some(262_126.0),
+        }],
+        wifi: Some(Wifi::Connected(Connection {
+            network: "Home".into(),
+            signal_pct: 78.0,
+            channel: Some(36),
+            down_mbps: 866.0,
+            up_mbps: 780.0,
+        })),
+        ..Default::default()
+    }
 }
 
 fn events_database() -> diesel::SqliteConnection {

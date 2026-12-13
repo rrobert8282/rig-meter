@@ -71,6 +71,7 @@ export component AppWindow inherits Window {
     in property <string> cpu-note;
 
     in property <[Tile]> network-tiles;
+    in property <string> wifi;
     in property <string> network-down-area;
     in property <string> network-down-line;
     in property <string> network-up-line;
@@ -102,6 +103,7 @@ export component AppWindow inherits Window {
     in property <string> memory-line;
     in property <string> memory-area;
     in property <[Bar]> drives;
+    in property <[Fact]> drive-facts;
     in property <string> disk-read-line;
     in property <string> disk-read-area;
     in property <string> disk-write-line;
@@ -318,6 +320,7 @@ export component AppWindow inherits Window {
                 memory-line: root.memory-line;
                 memory-area: root.memory-area;
                 drives: root.drives;
+                drive-facts: root.drive-facts;
                 read-line: root.disk-read-line;
                 read-area: root.disk-read-area;
                 write-line: root.disk-write-line;
@@ -328,6 +331,7 @@ export component AppWindow inherits Window {
                 span: root.range-span;
                 vertical-stretch: 1;
                 tiles: root.network-tiles;
+                wifi: root.wifi;
                 down-area: root.network-down-area;
                 down-line: root.network-down-line;
                 up-line: root.network-up-line;

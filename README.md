@@ -29,10 +29,14 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | CPU | Thermal throttling (Tctl within 2 °C of the 95 °C limit; AMD has no throttle sensor) | flag | LHM | 1 s |
 | GPU | Load, VRAM used / total | %, MB | NVML (NVIDIA) or LHM | 1 s |
 | GPU | Temperature, power, core clock, fan | °C, W, MHz, % | NVML or LHM | 1 s |
+| GPU | Memory clock, power limit, what holds the clock back (power or heat) | MHz, W | NVML | 1 s |
 | Memory | Used, available, committed, pagefile | MB | `sysinfo`, `GetPerformanceInfo` | 1 s |
 | Memory | WSL (`VmmemWSL`, a protected process: read through its performance counter) | MB | Windows PDH counters | 5 s |
 | Storage | Free space per drive | GB, % | `sysinfo` | 60 s |
 | Storage | Read / write throughput, active time | MB/s, % | Windows PDH counters | 1 s |
+| Storage | NVMe life left, spare blocks, data written, temperature against the drive's own limit | %, TB, °C | LHM | 1 s |
+| Storage | Size of each WSL distro's `.vhdx` and its growth | GB | file size, found through the registry | 60 s |
+| Network | Wi-Fi network, signal, channel, link speed | %, Mbit/s | Windows WLAN API | 5 s |
 | Network | Download / upload throughput per interface | Mbit/s | `sysinfo` | 1 s |
 | Network | Data used per day / month | GB | sum of the above | — |
 | Network | Latency to gateway and to internet host, jitter, packet loss | ms, % | ICMP ping | 5 s |
@@ -47,10 +51,8 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 
 ### Tier 2
 
-- Disk SMART health, NVMe wear (% used) and drive temperature.
 - Battery charge, charge/discharge rate and wear, if this is ever run on a laptop.
-- Wi-Fi signal strength and link speed; public IP changes.
-- Size growth of the WSL `ext4.vhdx`.
+- Public IP changes.
 - Real wall power from a smart plug with a local HTTP API (Shelly, Tasmota) instead of the estimate.
 
 ## Data sources
@@ -80,7 +82,8 @@ What the JSON looks like (checked in phase 0, saved as `core/tests/fixtures/lhm.
 - `Value` is formatted text with its unit (`"41.2 W"`, `"1430 RPM"`), so the number is parsed from the front.
 - Mapping uses `SensorId`, never `Text`: names repeat (`D3D Copy` six times) and differ between vendors.
 - The Ryzen iGPU reports its own power, but it's already inside CPU package power: don't add it twice.
-- LHM also gives NVMe temperature, life and wear, so that tier 2 metric costs almost nothing.
+- NVMe drives report their own limits next to the readings: `temperature/10` is the warning temperature, `level/101`
+  the fewest spare blocks. Life left is `level/20`, spare blocks `level/100`, data written `data/22`.
 
 How the tree becomes metrics (`collectors/lhm.rs`, phase 4):
 
@@ -110,6 +113,17 @@ keeps working.
   difference between consecutive round trips; loss is counted over the last 60 pings. Each target pings once every
   5 seconds (1-second timeout) as `ping.<target>.latency`, `.jitter` and `.loss`; a lost ping has no latency
   sample, so the chart doesn't draw it as 0 ms. A target that can't be resolved (offline, no gateway) counts as lost.
+
+### Wi-Fi
+
+`wlanapi`, every 5 seconds while the app runs. Recent Windows 11 versions answer "access denied" unless desktop apps
+may use the location; the Network page then says so. Only "not connected" has been checked on this PC, which is on
+Ethernet. Nothing is stored.
+
+### WSL disks
+
+Each distro is a key under `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss` with its name, folder and file name.
+Reading the file's size doesn't wake WSL.
 
 ### Windows event log
 
@@ -316,6 +330,9 @@ Thresholds in `config.toml`, checked once a second against the latest readings (
 |---|---|---|
 | CPU or GPU temperature | at or over `temp_c` (90 °C) | critical |
 | CPU throttling | the throttling flag is set | warning |
+| GPU throttling from heat | NVML says heat holds the clock back | warning |
+| A drive too hot | at or over the drive's own warning temperature | critical |
+| A drive wearing out | spare blocks at or under the drive's own threshold | critical |
 | A drive filling up | under `disk_free_pct` (10 %) free | critical |
 | Packet loss, per ping target | at or over `packet_loss_pct` (2 %) of the last 60 pings | critical |
 | Slow internet | the last speed test under half of `plan_down_mbps` or `plan_up_mbps` (only when set) | warning |
@@ -422,6 +439,7 @@ src/                   the app
 core/
   src/
     alerts.rs          thresholds, the hold before an alert shows or clears
+    registry.rs        reading the user's registry
     notify.rs          Windows notifications
     startup.rs         launch at login, through the registry
     thermals.rs        the Thermals page's rows: grouped sensors with min / max
@@ -448,6 +466,8 @@ core/
       power.rs         system power estimate, energy and cost maths
       background.rs    the background thread: what's too slow for the one-second beat
       event_log.rs     the Windows event log
+      wifi.rs          the Wi-Fi connection
+      wsl_disk.rs      the size of each WSL distro's virtual disk
       ping.rs          the ping thread: ICMP to the gateway and internet hosts
       speedtest.rs     the speed test thread (Cloudflare)
     db/
@@ -479,7 +499,8 @@ No async runtime: `std::thread` and `std::sync::mpsc` are enough.
 - **Ping thread:** every 5 seconds, separate because a lost ping blocks for its 1-second timeout.
 - **Speed test thread:** separate, because a test takes 10–20 seconds and would block the other collectors. Waits on
   a channel for "Run now" or the next scheduled time.
-- **Background thread:** once a minute, the sources too slow for the collector: the Windows event log.
+- **Background thread:** the sources too slow for the collector: Wi-Fi every 5 seconds, the Windows event log and
+  WSL disk sizes once a minute.
 - **Agents thread:** polls the log files every 5 seconds.
 - **Writer thread:** owns the only write connection; batches inserts, runs rollups and retention.
 - **UI thread:** a `slint::Timer` every second drains the latest snapshot and updates the models. History queries
@@ -515,7 +536,7 @@ pub struct UsageRecord {
 | `slint` (+ `slint-build`) | UI; only `backend-winit` and `renderer-software` features |
 | `sysinfo` | CPU, memory, disks, network, processes |
 | `nvml-wrapper` | NVIDIA GPU, including power |
-| `windows-sys` | PDH counters, the event log, notifications, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
+| `windows-sys` | PDH counters, the event log, Wi-Fi, notifications, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
 | `ureq` (`native-tls-no-default`) | blocking HTTP: LHM JSON and the speed test, TLS through Windows' schannel |
 | `diesel` (`sqlite`), `diesel_migrations`, `libsqlite3-sys` (`bundled`) | typed database access and migrations |
 | `serde`, `serde_json` | log lines and LHM JSON, with `#[serde(default)]`, ignoring unknown fields |
@@ -628,6 +649,7 @@ the crate.
 - `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
   values that must not flicker, a hold of 0, the events stored, newest first.
 - `collectors/event_log.rs`: each kind of event from its XML, others ignored, nothing read twice from the real log.
+- Drive health from the LHM fixture, each drive and GPU alert at its limit (`hardware_test.rs`).
 - `startup.rs`: on, off, another copy's entry, switched off in Task Manager, all under a throwaway registry key.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.

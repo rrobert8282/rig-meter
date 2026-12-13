@@ -12,6 +12,8 @@ pub mod power;
 pub mod processes;
 pub mod speedtest;
 pub mod system;
+pub mod wifi;
+pub mod wsl_disk;
 
 use crate::config::Config;
 use crate::db::models::ProcessRow;
@@ -37,6 +39,12 @@ pub struct Hardware {
     /// "NVML" or "LHM".
     pub gpu_source: Option<&'static str>,
     pub sensors: Vec<lhm::SensorInfo>,
+    pub drives: Vec<lhm::DriveHealth>,
+    pub gpu_power_limit: Option<f64>,
+    /// What holds the GPU's clock back right now.
+    pub gpu_limit: Option<gpu::Limit>,
+    /// `None` while not connected.
+    pub wifi: Option<wifi::Wifi>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -116,6 +124,10 @@ fn run(
         }
         if let Some(gpu) = &gpu {
             gpu.poll(ts, &mut batch);
+            if let Ok(mut shared) = hardware.lock() {
+                shared.gpu_power_limit = gpu.power_limit();
+                shared.gpu_limit = gpu.limit();
+            }
         }
         poll_lhm(&mut lhm, ts, gpu.is_none(), &hardware, &mut batch);
         power::add_estimate(&mut batch, ts, baseline_watts);
@@ -149,6 +161,7 @@ fn poll_lhm(
             if shared.sensors != mapped.sensors {
                 shared.sensors = mapped.sensors;
             }
+            shared.drives = mapped.drives;
         }
         Ok(None) => {}
         Err(err) => shared.lhm = LhmState::NotRunning(err),

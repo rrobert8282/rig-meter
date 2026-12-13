@@ -93,6 +93,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let events_read_to = offsets.remove(event_log::OFFSET_KEY);
     background::spawn(
         events_read_to.map(|micros| micros as i64),
+        hardware.clone(),
+        ui_sender.clone(),
         db_sender.clone(),
     );
     agents::spawn(

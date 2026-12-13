@@ -54,11 +54,26 @@ pub struct SensorInfo {
     pub fan: bool,
 }
 
+/// An NVMe drive's own report of its state, with the limits its maker set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DriveHealth {
+    pub name: String,
+    pub temp: Option<f64>,
+    pub temp_limit: Option<f64>,
+    /// 100 when new.
+    pub life_pct: Option<f64>,
+    /// Blocks left to replace failed ones.
+    pub spare_pct: Option<f64>,
+    pub spare_limit: Option<f64>,
+    pub written_gb: Option<f64>,
+}
+
 /// What one `data.json` gives.
 #[derive(Debug, Default, PartialEq)]
 pub struct Mapped {
     pub samples: Vec<Sample>,
     pub sensors: Vec<SensorInfo>,
+    pub drives: Vec<DriveHealth>,
     pub cpu_name: Option<String>,
     pub gpu_name: Option<String>,
 }
@@ -168,6 +183,7 @@ pub fn map(readings: &[Reading], ts: i64, include_gpu: bool) -> Mapped {
         gpu(readings, ts, &mut mapped);
     }
     thermals(readings, ts, &mut mapped);
+    mapped.drives = drives(readings);
     mapped
 }
 
@@ -262,6 +278,41 @@ fn gpu(readings: &[Reading], ts: i64, mapped: &mut Mapped) {
         if let Some(value) = value {
             mapped.samples.push(Sample::new(key, ts, value));
         }
+    }
+}
+
+fn drives(readings: &[Reading]) -> Vec<DriveHealth> {
+    let mut ids: Vec<&str> = readings
+        .iter()
+        .map(|r| r.hardware_id.as_str())
+        .filter(|id| id.starts_with("/nvme/"))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids.into_iter()
+        .map(|id| drive_health(readings, id))
+        .collect()
+}
+
+fn drive_health(readings: &[Reading], id: &str) -> DriveHealth {
+    let sensor = |path: &str| {
+        readings
+            .iter()
+            .find(|r| r.sensor_id == format!("{id}/{path}"))
+            .map(|r| r.value)
+    };
+    let name = readings
+        .iter()
+        .find(|r| r.hardware_id == id)
+        .map(|r| r.hardware.clone());
+    DriveHealth {
+        name: name.unwrap_or_default(),
+        temp: sensor("temperature/0"),
+        temp_limit: sensor("temperature/10"),
+        life_pct: sensor("level/20"),
+        spare_pct: sensor("level/100"),
+        spare_limit: sensor("level/101"),
+        written_gb: sensor("data/22"),
     }
 }
 

@@ -265,6 +265,8 @@ export component NetworkPage inherits VerticalLayout {
     // The picked range, for chart titles: "last 24 hours".
     in property <string> span: "last 10 minutes";
     in property <[Tile]> tiles;
+    // Empty while not on Wi-Fi.
+    in property <string> wifi;
     in property <string> down-area;
     in property <string> down-line;
     in property <string> up-line;
@@ -289,6 +291,12 @@ export component NetworkPage inherits VerticalLayout {
             tile: tile;
             accent: Theme.network;
         }
+    }
+
+    if root.wifi != "": Text {
+        text: root.wifi;
+        color: Theme.text-muted;
+        wrap: word-wrap;
     }
 
     HorizontalLayout {
@@ -444,6 +452,7 @@ export component MemoryStoragePage inherits HorizontalLayout {
     in property <string> memory-line;
     in property <string> memory-area;
     in property <[Bar]> drives;
+    in property <[Fact]> drive-facts;
     in property <string> read-line;
     in property <string> read-area;
     in property <string> write-line;
@@ -485,6 +494,10 @@ export component MemoryStoragePage inherits HorizontalLayout {
             for drive in root.drives: BarRow {
                 bar: drive;
                 accent: Theme.storage;
+            }
+
+            FactList {
+                facts: root.drive-facts;
             }
         }
 

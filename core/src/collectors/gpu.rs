@@ -3,9 +3,33 @@
 
 use crate::sample::Sample;
 use nvml_wrapper::Nvml;
+use nvml_wrapper::bitmasks::device::ThrottleReasons;
 use nvml_wrapper::enum_wrappers::device::{Clock, TemperatureSensor};
 
 const MB: f64 = 1_048_576.0;
+
+/// Why the clock is below what the GPU could reach. Being idle isn't a limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// Normal at full load.
+    Power,
+    Heat,
+}
+
+impl Limit {
+    /// Heat wins when both apply: it's the one to act on.
+    pub fn from_reasons(reasons: ThrottleReasons) -> Option<Self> {
+        let heat = ThrottleReasons::SW_THERMAL_SLOWDOWN | ThrottleReasons::HW_THERMAL_SLOWDOWN;
+        let power = ThrottleReasons::SW_POWER_CAP | ThrottleReasons::HW_POWER_BRAKE_SLOWDOWN;
+        if reasons.intersects(heat) {
+            Some(Self::Heat)
+        } else if reasons.intersects(power) {
+            Some(Self::Power)
+        } else {
+            None
+        }
+    }
+}
 
 pub struct Gpu {
     nvml: Nvml,
@@ -18,6 +42,20 @@ impl Gpu {
         let nvml = Nvml::init().ok()?;
         let name = nvml.device_by_index(0).ok()?.name().ok()?;
         Some(Self { nvml, name })
+    }
+
+    /// In watts.
+    pub fn power_limit(&self) -> Option<f64> {
+        let device = self.nvml.device_by_index(0).ok()?;
+        device
+            .enforced_power_limit()
+            .ok()
+            .map(|mw| f64::from(mw) / 1000.0)
+    }
+
+    pub fn limit(&self) -> Option<Limit> {
+        let device = self.nvml.device_by_index(0).ok()?;
+        Limit::from_reasons(device.current_throttle_reasons().ok()?)
     }
 
     /// A value the GPU doesn't report (fanless cards, some laptop GPUs) is left out.
@@ -49,6 +87,10 @@ impl Gpu {
         push(
             "gpu.clock",
             device.clock_info(Clock::Graphics).ok().map(f64::from),
+        );
+        push(
+            "gpu.memory_clock",
+            device.clock_info(Clock::Memory).ok().map(f64::from),
         );
         push("gpu.fan", device.fan_speed(0).ok().map(f64::from));
         if let Ok(memory) = device.memory_info() {

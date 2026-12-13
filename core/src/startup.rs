@@ -1,12 +1,12 @@
 //! Launching at login: an entry in the user's `Run` registry key, the list Windows shows under "Startup apps".
 //! Windows keeps this setting, not `config.toml`, so the two can't disagree.
 
+use crate::registry;
 use crate::wide::wide;
 use std::io;
-use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW,
     RegSetKeyValueW,
 };
 
@@ -46,7 +46,8 @@ impl Startup {
             .iter()
             .flat_map(|unit| unit.to_le_bytes())
             .collect();
-        read(&self.run_key, RRF_RT_REG_SZ) == Some(command) && !self.switched_off_in_windows()
+        registry::read(&self.run_key, ENTRY, RRF_RT_REG_SZ) == Some(command)
+            && !self.switched_off_in_windows()
     }
 
     pub fn set_enabled(&self, enabled: bool) -> io::Result<()> {
@@ -61,30 +62,10 @@ impl Startup {
 
     /// The first byte is odd for an entry that's switched off; there's no value until it's first switched.
     fn switched_off_in_windows(&self) -> bool {
-        read(&self.approved_key, RRF_RT_REG_BINARY)
+        registry::read(&self.approved_key, ENTRY, RRF_RT_REG_BINARY)
             .and_then(|data| data.first().copied())
             .is_some_and(|flag| flag % 2 == 1)
     }
-}
-
-/// The entry's raw bytes, or `None` when it's missing or of another type.
-fn read(key: &str, kind: u32) -> Option<Vec<u8>> {
-    // Longer than any path Windows launches.
-    let mut data = vec![0u8; 65_536];
-    let mut size = data.len() as u32;
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            wide(key).as_ptr(),
-            wide(ENTRY).as_ptr(),
-            kind,
-            ptr::null_mut(),
-            data.as_mut_ptr().cast(),
-            &mut size,
-        )
-    };
-    data.truncate(size as usize);
-    (status == ERROR_SUCCESS).then_some(data)
 }
 
 fn write_text(key: &str, text: &str) -> io::Result<()> {
