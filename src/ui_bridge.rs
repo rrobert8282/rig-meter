@@ -2,20 +2,21 @@
 //! With the `*_page.rs` files, the only code that knows Slint's generated types.
 
 use crate::agents_page::AgentsPage;
-use crate::alerts::{self, Alerts};
-use crate::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
-use crate::config::Config;
-use crate::db::writer::Message;
-use crate::history::{History, Range};
-use crate::live::{Live, WINDOW};
-use crate::network_page::{self, NetworkPage, Traffic};
+use crate::network_page::NetworkPage;
 use crate::power_page::PowerPage;
 use crate::processes_page::ProcessesPage;
-use crate::sample::Sample;
 use crate::settings_page::SettingsPage;
-use crate::status::level;
 use crate::ui::{Alert, AppWindow, Bar, Fact, ThermalRow, Tile};
-use crate::{chart, format, thermals};
+use rig_core::alerts::{self, Alerts};
+use rig_core::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
+use rig_core::config::Config;
+use rig_core::db::writer::Message;
+use rig_core::history::{History, Range};
+use rig_core::live::{Live, WINDOW};
+use rig_core::network_history::{Traffic, internet_target};
+use rig_core::sample::Sample;
+use rig_core::status::level;
+use rig_core::{chart, format, thermals};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -353,7 +354,7 @@ fn gpu_tile(live: &Live, history: &mut History, hardware: &Hardware, config: &Co
 fn power_tile(live: &Live, history: &mut History, today_kwh: Option<f64>, config: &Config) -> Tile {
     let watts = history.values(live, "power.system");
     let today = today_kwh.map(|kwh| {
-        let cost = crate::collectors::power::cost(kwh, config.power.price_per_kwh)
+        let cost = rig_core::collectors::power::cost(kwh, config.power.price_per_kwh)
             .map(|cost| format!(" · {}", format::money(cost, &config.power.currency)))
             .unwrap_or_default();
         format!("today {}{cost}", format::kwh(kwh))
@@ -438,7 +439,7 @@ fn network_tile(
     let down = history.values(live, &format!("net.{interface}.down"));
     let down_now = live.latest(&format!("net.{interface}.down")).unwrap_or(0.0);
     let up = live.latest(&format!("net.{interface}.up")).unwrap_or(0.0);
-    let internet = network_page::internet_target(config);
+    let internet = internet_target(config);
     let ping = internet.and_then(|target| live.latest(&format!("ping.{target}.latency")));
     let loss = internet.and_then(|target| live.latest(&format!("ping.{target}.loss")));
     let detail = [

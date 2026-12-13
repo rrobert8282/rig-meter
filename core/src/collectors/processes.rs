@@ -103,3 +103,20 @@ pub fn top(mut rows: Vec<ProcessRow>, n: usize) -> Vec<ProcessRow> {
     });
     rows
 }
+
+/// "chrome (×12)" for a name with several instances.
+pub fn process_label(row: &ProcessRow) -> String {
+    if row.count > 1 {
+        format!("{} (×{})", row.name, row.count)
+    } else {
+        row.name.clone()
+    }
+}
+
+/// `n` rows, largest `key` first.
+pub fn largest(rows: &[ProcessRow], n: usize, key: fn(&ProcessRow) -> f64) -> Vec<ProcessRow> {
+    let mut rows = rows.to_vec();
+    rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
+    rows.truncate(n);
+    rows
+}

@@ -1,5 +1,5 @@
-//! All the integration tests in one program. Each file directly in `tests/` would link its own copy of the app
-//! (over 100 MB), so new test files go in this folder, with a `mod` line here.
+//! All the tests in one program. Each file directly in `tests/` would link its own copy of the crate, so new test
+//! files go in this folder, with a `mod` line here.
 
 mod agents_test;
 mod alerts_test;

@@ -1,5 +1,5 @@
-use rig_meter::format;
-use rig_meter::status::{Level, level};
+use rig_core::format;
+use rig_core::status::{Level, level};
 
 #[test]
 fn test_format_short() {

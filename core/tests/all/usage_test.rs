@@ -1,9 +1,9 @@
 // Record and row builders take every column, as the table does.
 #![allow(clippy::too_many_arguments)]
 
-use rig_meter::db::models::UsageRecord;
-use rig_meter::db::{self, usage as store};
-use rig_meter::usage::{
+use rig_core::db::models::UsageRecord;
+use rig_core::db::{self, usage as store};
+use rig_core::usage::{
     DAY, DayRow, Range, SessionRow, Sums, Totals, agent_label, day_bars, sort_sessions,
 };
 

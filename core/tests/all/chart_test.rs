@@ -1,6 +1,6 @@
 #[test]
 fn test_chart_line_path() {
-    use rig_meter::chart::line_path;
+    use rig_core::chart::line_path;
 
     assert_eq!(
         line_path(&[0.0, 50.0, 100.0], 3, 100.0),
@@ -18,7 +18,7 @@ fn test_chart_line_path() {
 
 #[test]
 fn test_chart_area_path() {
-    use rig_meter::chart::area_path;
+    use rig_core::chart::area_path;
 
     assert_eq!(
         area_path(&[0.0, 100.0], 2, 100.0),
@@ -37,7 +37,7 @@ fn test_chart_area_path() {
 
 #[test]
 fn test_chart_scale() {
-    use rig_meter::chart::scale;
+    use rig_core::chart::scale;
 
     assert_eq!(scale(&[0.2, 0.5], 1.0), 1.0);
     assert_eq!(scale(&[3.0, 7.5], 1.0), 7.5);
@@ -46,8 +46,8 @@ fn test_chart_scale() {
 
 #[test]
 fn test_live_window() {
-    use rig_meter::live::Live;
-    use rig_meter::sample::Sample;
+    use rig_core::live::Live;
+    use rig_core::sample::Sample;
 
     let mut live = Live::default();
     let samples: Vec<Sample> = (1..=601)
@@ -62,8 +62,8 @@ fn test_live_window() {
 
 #[test]
 fn test_live_stale_values() {
-    use rig_meter::live::Live;
-    use rig_meter::sample::Sample;
+    use rig_core::live::Live;
+    use rig_core::sample::Sample;
 
     let mut live = Live::default();
     live.push(vec![Sample::new("a", 100, 1.0), Sample::new("b", 100, 2.0)]);
@@ -83,8 +83,8 @@ fn test_live_stale_values() {
 
 #[test]
 fn test_live_names() {
-    use rig_meter::live::Live;
-    use rig_meter::sample::Sample;
+    use rig_core::live::Live;
+    use rig_core::sample::Sample;
 
     let mut live = Live::default();
     live.push(vec![
@@ -107,8 +107,8 @@ fn test_live_names() {
 
 #[test]
 fn test_live_names_skip_stale_keys() {
-    use rig_meter::live::Live;
-    use rig_meter::sample::Sample;
+    use rig_core::live::Live;
+    use rig_core::sample::Sample;
 
     let mut live = Live::default();
     live.push(vec![Sample::new("drive.D:.used_pct", 10, 1.0)]);
@@ -119,7 +119,7 @@ fn test_live_names_skip_stale_keys() {
 
 #[test]
 fn test_chart_spaced_line_path() {
-    use rig_meter::chart::spaced_line_path;
+    use rig_core::chart::spaced_line_path;
 
     // Newest on the right edge, each value `step` slots from the next.
     assert_eq!(
@@ -136,7 +136,7 @@ fn test_chart_spaced_line_path() {
 
 #[test]
 fn test_chart_gaps_break_lines_and_areas() {
-    use rig_meter::chart::{area_path, line_path};
+    use rig_core::chart::{area_path, line_path};
 
     let values = [10.0, f64::NAN, f64::NAN, 30.0, 40.0];
     // The lone first point becomes a dash, so it shows.
@@ -153,7 +153,7 @@ fn test_chart_gaps_break_lines_and_areas() {
 
 #[test]
 fn test_chart_resample() {
-    use rig_meter::chart::resample;
+    use rig_core::chart::resample;
 
     // Four slots of 10 seconds: two points average, an empty slot is a gap (NaN), points outside are ignored.
     let points = [
@@ -172,7 +172,7 @@ fn test_chart_resample() {
 
 #[test]
 fn test_chart_marker_path() {
-    use rig_meter::chart::marker_path;
+    use rig_core::chart::marker_path;
 
     assert_eq!(marker_path(10), "M10 0 L13 0 L13 1000 L10 1000 Z");
 }

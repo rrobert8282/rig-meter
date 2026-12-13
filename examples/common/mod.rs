@@ -1,16 +1,16 @@
 //! What the snapshot and bench examples share: an offscreen window on a clock they move by hand, and made-up
 //! readings that change every second.
 
+use rig_core::collectors::{SharedHardware, SharedProcesses, speedtest};
+use rig_core::config::Config;
+use rig_core::db;
+use rig_core::db::models::ProcessRow;
+use rig_core::history::History;
+use rig_core::sample::Sample;
 use rig_meter::agents_page::AgentsPage;
-use rig_meter::collectors::{SharedHardware, SharedProcesses, speedtest};
-use rig_meter::config::Config;
-use rig_meter::db;
-use rig_meter::db::models::ProcessRow;
-use rig_meter::history::History;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
-use rig_meter::sample::Sample;
 use rig_meter::settings_page::SettingsPage;
 use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, PAGES, Pages};

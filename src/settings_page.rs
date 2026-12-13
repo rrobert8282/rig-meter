@@ -1,7 +1,7 @@
 //! The Settings page.
 
-use crate::startup::Startup;
 use crate::ui::AppWindow;
+use rig_core::startup::Startup;
 
 pub struct SettingsPage {
     /// `None` when Windows doesn't say where the `.exe` is.

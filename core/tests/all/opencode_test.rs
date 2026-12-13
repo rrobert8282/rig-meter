@@ -1,8 +1,8 @@
 use diesel::connection::SimpleConnection;
 use diesel::{Connection, SqliteConnection};
-use rig_meter::collectors::agents::{Parsed, opencode};
-use rig_meter::db::{self, models::UsageRecord, usage as store};
-use rig_meter::usage::{DayRow, agent_label, day_bars};
+use rig_core::collectors::agents::{Parsed, opencode};
+use rig_core::db::{self, models::UsageRecord, usage as store};
+use rig_core::usage::{DayRow, agent_label, day_bars};
 use tempfile::TempDir;
 
 fn message(

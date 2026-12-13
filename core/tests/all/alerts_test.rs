@@ -1,10 +1,10 @@
-use rig_meter::alerts::{Alerts, Breach, Change, breaches, event};
-use rig_meter::config::Config;
-use rig_meter::db::models::{Event, SpeedTest};
-use rig_meter::db::{self, events};
-use rig_meter::live::Live;
-use rig_meter::sample::Sample;
-use rig_meter::status::Level;
+use rig_core::alerts::{Alerts, Breach, Change, breaches, event};
+use rig_core::config::Config;
+use rig_core::db::models::{Event, SpeedTest};
+use rig_core::db::{self, events};
+use rig_core::live::Live;
+use rig_core::sample::Sample;
+use rig_core::status::Level;
 
 const HOLD: i64 = 30;
 

@@ -1,12 +1,12 @@
 use diesel::prelude::*;
 use diesel_migrations::MigrationHarness;
-use rig_meter::db::{
+use rig_core::db::{
     self, maintenance,
     models::Rollup,
     samples::{self, MetricIds, Resolution},
     schema,
 };
-use rig_meter::sample::Sample;
+use rig_core::sample::Sample;
 use std::time::Instant;
 
 fn insert(

@@ -1,38 +1,21 @@
 //! The Processes page: the busiest and largest processes now, or at a moment picked on the 24-hour CPU chart.
 
-use crate::chart;
-use crate::collectors::power::DAY;
-use crate::collectors::processes::TOP;
-use crate::db::models::ProcessRow;
-use crate::db::samples::{self, Resolution};
-use crate::db::{self, processes};
-use crate::format;
-use crate::live::{Live, WINDOW};
 use crate::ui::{AppWindow, Bar};
 use crate::ui_bridge::set_list;
 use chrono::{DateTime, Local};
 use diesel::SqliteConnection;
+use rig_core::chart;
+use rig_core::collectors::power::DAY;
+use rig_core::collectors::processes::{TOP, largest, process_label};
+use rig_core::db::models::ProcessRow;
+use rig_core::db::samples::{self, Resolution};
+use rig_core::db::{self, processes};
+use rig_core::format;
+use rig_core::live::{Live, WINDOW};
 
 const MB: f64 = 1_048_576.0;
 /// The day chart changes slowly; read it once a minute.
 const CHART_EVERY_SECONDS: i64 = 60;
-
-/// "chrome (×12)" for a name with several instances.
-pub fn process_label(row: &ProcessRow) -> String {
-    if row.count > 1 {
-        format!("{} (×{})", row.name, row.count)
-    } else {
-        row.name.clone()
-    }
-}
-
-/// `n` rows, largest `key` first.
-pub fn largest(rows: &[ProcessRow], n: usize, key: fn(&ProcessRow) -> f64) -> Vec<ProcessRow> {
-    let mut rows = rows.to_vec();
-    rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
-    rows.truncate(n);
-    rows
-}
 
 pub struct ProcessesPage {
     conn: Option<SqliteConnection>,

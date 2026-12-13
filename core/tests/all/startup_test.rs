@@ -1,4 +1,4 @@
-use rig_meter::startup::Startup;
+use rig_core::startup::Startup;
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_BINARY, RegDeleteTreeW, RegSetKeyValueW,
 };

@@ -1,15 +1,16 @@
-use rig_meter::collectors::ping::{self, Icmp, PingWindow, WINDOW};
-use rig_meter::collectors::power::DAY;
-use rig_meter::collectors::speedtest::{data_centre, first_due, median, server_ms};
-use rig_meter::collectors::system::is_virtual_interface;
-use rig_meter::config::Config;
-use rig_meter::db::models::SpeedTest;
-use rig_meter::db::network::{TrafficSum, insert_speed_test, last_speed_test_ts, speed_tests};
-use rig_meter::db::{self, maintenance, samples::MetricIds};
-use rig_meter::network_page::{
-    CHART_DAYS, internet_target, load_traffic, speed_test_text, target_label, traffic_per_day,
+use rig_core::collectors::ping::{self, Icmp, PingWindow, WINDOW};
+use rig_core::collectors::power::DAY;
+use rig_core::collectors::speedtest::{data_centre, first_due, median, server_ms};
+use rig_core::collectors::system::is_virtual_interface;
+use rig_core::config::Config;
+use rig_core::db::models::SpeedTest;
+use rig_core::db::network::{TrafficSum, insert_speed_test, last_speed_test_ts, speed_tests};
+use rig_core::db::{self, maintenance, samples::MetricIds};
+use rig_core::network_history::{
+    CHART_DAYS, NetworkHistory, internet_target, load_traffic, speed_test_text, target_label,
+    traffic_per_day,
 };
-use rig_meter::sample::Sample;
+use rig_core::sample::Sample;
 use std::net::Ipv4Addr;
 
 fn value(samples: &[Sample], key: &str) -> Option<f64> {
@@ -223,11 +224,11 @@ fn test_speed_tests_stored() {
     assert_eq!(latest[1], test_at(300, 300.0));
 }
 
-/// Moves about 35 MB over the internet: run by hand with `cargo test -- --ignored`.
+/// Moves about 35 MB over the internet: run by hand with `cargo test -p rig-core -- --ignored`.
 #[test]
 #[ignore]
 fn test_speed_test_live() {
-    let test = rig_meter::collectors::speedtest::run_test();
+    let test = rig_core::collectors::speedtest::run_test();
     assert_eq!(test.error, None);
     println!("{}", speed_test_text(&test));
     assert!(test.down_mbps.unwrap() > 0.0);
@@ -236,10 +237,7 @@ fn test_speed_test_live() {
 }
 
 #[test]
-fn test_network_page_loads_on_first_refresh() {
-    // 0 minutes: the speed test thread only waits for "Run now", which never comes.
-    let control = rig_meter::collectors::speedtest::spawn(0, None, std::sync::mpsc::channel().0);
-    let mut page =
-        rig_meter::network_page::NetworkPage::new(Some(db::open(":memory:").unwrap()), control);
-    assert_eq!(page.today().map(|traffic| traffic.total()), Some(0.0));
+fn test_network_history_loads_on_first_refresh() {
+    let mut history = NetworkHistory::new(Some(db::open(":memory:").unwrap()));
+    assert_eq!(history.today().map(|traffic| traffic.total()), Some(0.0));
 }

@@ -1,4 +1,4 @@
-use rig_meter::config::{self, Alerts, Config};
+use rig_core::config::{self, Alerts, Config};
 use std::fs;
 use std::path::Path;
 

@@ -1,15 +1,15 @@
 #![windows_subsystem = "windows"]
 
+use rig_core::collectors::{self, agents, ping, speedtest};
+use rig_core::config::{self, Config};
+use rig_core::db::{self, network, writer};
+use rig_core::history::History;
+use rig_core::startup::Startup;
 use rig_meter::agents_page::AgentsPage;
-use rig_meter::collectors::{self, agents, ping, speedtest};
-use rig_meter::config::{self, Config};
-use rig_meter::db::{self, network, writer};
-use rig_meter::history::History;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
 use rig_meter::settings_page::SettingsPage;
-use rig_meter::startup::Startup;
 use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, Pages};
 use slint::winit_030::WinitWindowAccessor;

@@ -74,7 +74,7 @@ driver. Instead of shipping one, rig-meter reads [LibreHardwareMonitor](https://
 2. rig-meter polls `http://localhost:8085/data.json` and flattens its sensor tree into metric keys such as
    `cpu.package.temp` and `fan.cpu.rpm`.
 
-What the JSON looks like (checked in phase 0, saved as `tests/fixtures/lhm.json`):
+What the JSON looks like (checked in phase 0, saved as `core/tests/fixtures/lhm.json`):
 
 - A tree of nodes with `Text`, `Children`, and on leaves `SensorId` (stable, e.g. `/amdcpu/0/power/0`), `Type`
   (`Power`, `Temperature`, `Fan`, `Load`, …) and `Value`.
@@ -322,9 +322,9 @@ the Overview; other pages show the worst in the top bar, with "+N more".
 **SQLite** in WAL mode, through **Diesel**. SQLite is one file, needs no server, and handles this write rate easily
 when inserts are batched. Diesel is the Rust equivalent of a Prisma or Sequelize schema:
 
-- `migrations/<date>_<name>/up.sql` and `down.sql` define the schema; `diesel migration generate` creates them.
-- `diesel print-schema` writes `src/db/schema.rs`, the typed table definitions, from the migrated database.
-- `src/db/models.rs` holds `Queryable` / `Insertable` structs; a typo in a column or a type mismatch is a compile
+- `core/migrations/<date>_<name>/up.sql` and `down.sql` define the schema; `diesel migration generate` creates them.
+- `diesel print-schema` writes `core/src/db/schema.rs`, the typed table definitions, from the migrated database.
+- `core/src/db/models.rs` holds `Queryable` / `Insertable` structs; a typo in a column or a type mismatch is a compile
   error.
 - Migrations are embedded in the binary (`diesel_migrations::embed_migrations!`) and run at startup, so updating the
   app updates the database.
@@ -376,6 +376,7 @@ back in 2 ms. Real use writes 60 rows every 5 seconds.
 ### Changing the schema
 
 ```bash
+cd core
 diesel migration generate <name>                        # then write up.sql and down.sql
 diesel migration run --database-url /tmp/schema.db      # also regenerates src/db/schema.rs
 diesel migration redo --database-url /tmp/schema.db     # checks down.sql
@@ -385,6 +386,9 @@ The app applies new migrations itself on start.
 
 ## Architecture
 
+Two crates: `rig-meter`, the app, and `rig-core` in `core/`, everything that doesn't need Slint. The tests are in
+`rig-core`, so they build without it.
+
 ```
 ui/
   app.slint            window, sidebar, page switching; every property Rust sets
@@ -393,56 +397,60 @@ ui/
                        UsageTable
   pages.slint          one component per page
   icon.png, icon.ico   the window icon and the .exe icon (icon.rc, embedded by build.rs)
-src/
+src/                   the app
   main.rs              start threads, open the database, show the window
-  lib.rs               the modules, so integration tests in tests/ can use them
+  lib.rs               the modules, so the examples can use them
   ui_bridge.rs         fills the visible page once a second (with the *_page.rs files, the only Slint-aware code)
-  alerts.rs            thresholds, the hold before an alert shows or clears
   agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
   network_page.rs      the Network page: throughput, ping, speed tests, data used per day
   processes_page.rs    the Processes page: top lists now or at a picked moment, 24-hour CPU chart
   settings_page.rs     the Settings page
-  startup.rs           launch at login, through the registry
   power_page.rs        the Power page: live estimate, energy per day and month (read once a minute)
-  thermals.rs          the Thermals page's rows: grouped sensors with min / max
-  usage.rs             token sums, ranges, per-day bars, table sorting
-  live.rs              in-memory ring buffers (last 10 min at 1 s) for live charts
-  history.rs           the top bar's range and the chart values for it: live, or minute rollups in 600 slots
-  chart.rs             SVG path strings for charts, broken at gaps
-  format.rs            numbers as the UI shows them
-  status.rs            ok / warning / critical levels
-  sample.rs            Sample { key, ts, value }
-  config.rs            config.toml
-  collectors/
-    mod.rs             the collector thread and its schedule
-    system.rs          sysinfo: CPU, memory, drives, network counters; commit charge
-    pdh.rs             Windows performance counter queries
-    disk_io.rs         disk throughput and active time (PDH)
-    processes.rs       process count, WSL memory, CPU and memory per process name (PDH)
-    agents/            the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
-    gpu.rs             NVML (NVIDIA)
-    lhm.rs             LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
-    power.rs           system power estimate, energy and cost maths
-    ping.rs            the ping thread: ICMP to the gateway and internet hosts
-    speedtest.rs       the speed test thread (Cloudflare)
-  db/
-    mod.rs             open, pragmas, embedded migrations
-    schema.rs          generated by `diesel print-schema`
-    models.rs          Queryable / Insertable structs
-    samples.rs         write and read samples and rollups
-    usage.rs           store usage records and offsets; the Agents page queries
-    events.rs          alerts raised and cleared
-    network.rs         speed test history; traffic sums per day
-    processes.rs       process snapshots
-    maintenance.rs     rollups and retention
-    writer.rs          the writer thread and the 5-second averager
-migrations/            Diesel migrations
+core/
+  src/
+    alerts.rs          thresholds, the hold before an alert shows or clears
+    startup.rs         launch at login, through the registry
+    thermals.rs        the Thermals page's rows: grouped sensors with min / max
+    usage.rs           token sums, ranges, per-day bars, table sorting
+    live.rs            in-memory ring buffers (last 10 min at 1 s) for live charts
+    history.rs         the top bar's range and the chart values for it: live, or minute rollups in 600 slots
+    chart.rs           SVG path strings for charts, broken at gaps
+    format.rs          numbers as the UI shows them
+    status.rs          ok / warning / critical levels
+    sample.rs          Sample { key, ts, value }
+    config.rs          config.toml
+    energy.rs          energy per day and month, read once a minute
+    network_history.rs speed tests and data used per day, read for the Network page
+    collectors/
+      mod.rs           the collector thread and its schedule
+      system.rs        sysinfo: CPU, memory, drives, network counters; commit charge
+      pdh.rs           Windows performance counter queries
+      disk_io.rs       disk throughput and active time (PDH)
+      processes.rs     process count, WSL memory, CPU and memory per process name (PDH)
+      agents/          the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
+      gpu.rs           NVML (NVIDIA)
+      lhm.rs           LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
+      power.rs         system power estimate, energy and cost maths
+      ping.rs          the ping thread: ICMP to the gateway and internet hosts
+      speedtest.rs     the speed test thread (Cloudflare)
+    db/
+      mod.rs           open, pragmas, embedded migrations
+      schema.rs        generated by `diesel print-schema`
+      models.rs        Queryable / Insertable structs
+      samples.rs       write and read samples and rollups
+      usage.rs         store usage records and offsets; the Agents page queries
+      events.rs        alerts raised and cleared
+      network.rs       speed test history; traffic sums per day
+      processes.rs     process snapshots
+      maintenance.rs   rollups and retention
+      writer.rs        the writer thread and the 5-second averager
+  migrations/          Diesel migrations
+  tests/
+    all/               the tests, one program: a file per area, listed in main.rs
+    fixtures/          sample input
 tools/
   install.sh           build, back up the data, update the desktop .exe
   make_icon.py         draws ui/icon.png and ui/icon.ico
-tests/
-  all/                 the integration tests, one program: a file per area, listed in main.rs
-  fixtures/            sample input
 ```
 
 ### Threads
@@ -566,9 +574,16 @@ standard library; run it again after changing the design. `build.rs` embeds `ui/
 
 ## Testing
 
-The tests are one program, `tests/all`: a file directly in `tests/` would link its own copy of the whole app. Run one
-area with `cargo test alerts_test`. In `target/`, a test build takes about 2.3 GB and a release build about 1.5 GB.
-Updating crates or Rust leaves old builds behind; `cargo clean` removes everything.
+```bash
+cargo test -p rig-core                # all the tests, without building Slint: about 0.6 GB in target/
+cargo test -p rig-core alerts_test    # one area
+```
+
+Plain `cargo test` runs the same tests but also builds the app and the examples: about 2.1 GB. A release build takes
+about 1.5 GB. Updating crates or Rust leaves old builds behind; `cargo clean` removes everything.
+
+The tests are one program, `core/tests/all`, because each file directly in `core/tests/` would link its own copy of
+the crate.
 
 - `collectors/agents/*`: parse sample lines: usage lines, non-assistant lines, unknown fields, a broken line, missing
   optional fields, subagent and `<synthetic>` lines, timestamps with an offset, Qwen local times.
@@ -577,12 +592,13 @@ Updating crates or Rust leaves old builds behind; `cargo clean` removes everythi
 - `collectors/lhm.rs`: flatten a saved `data.json` (fixture) into the expected metric keys; missing sensors, the
   Tctl fallback and throttling, GPU left to NVML, an integrated GPU's power left out, limit sensors skipped.
 - `collectors/ping.rs`, `speedtest.rs`: the maths (jitter, loss window, samples, schedule, `server-timing`, `cf-ray`,
-  median); a real ping to loopback. The live speed test is `#[ignore]`d (it moves 35 MB): `cargo test -- --ignored`.
-- `network_page.rs`, `db/network.rs`: bytes per day with virtual adapters left out, from an in-memory database;
+  median); a real ping to loopback. The live speed test is `#[ignore]`d (it moves 35 MB):
+  `cargo test -p rig-core -- --ignored`.
+- `network_history.rs`, `db/network.rs`: bytes per day with virtual adapters left out, from an in-memory database;
   speed tests stored, newest first, the last one's time.
-- `collectors/power.rs`, `power_page.rs`: the estimate, energy across gaps (a sleeping PC must not count the gap),
+- `collectors/power.rs`, `energy.rs`: the estimate, energy across gaps (a sleeping PC must not count the gap),
   local days, cost; energy for today, the month and 30 days from an in-memory database.
-- `collectors/processes.rs`, `processes_page.rs`, `db/processes.rs`: instances grouped by name and CPU time made a
+- `collectors/processes.rs`, `db/processes.rs`: instances grouped by name and CPU time made a
   share of all cores; the top lists; the snapshot at or before a moment, and its retention.
 - `thermals.rs`: grouping, min / max over the live window, two balanced columns.
 - `collectors/system.rs`: network byte counter resets (a counter that went down means a reboot or adapter reset).

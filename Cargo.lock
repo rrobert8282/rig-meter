@@ -3760,25 +3760,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "rig-meter"
+name = "rig-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "diesel",
  "diesel_migrations",
  "dirs",
- "embed-resource",
  "libsqlite3-sys",
  "nvml-wrapper",
  "serde",
  "serde_json",
- "slint",
- "slint-build",
  "sysinfo",
  "tempfile",
  "toml",
  "ureq",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "rig-meter"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "diesel",
+ "embed-resource",
+ "rig-core",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]

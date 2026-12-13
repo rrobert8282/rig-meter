@@ -1,6 +1,6 @@
 use chrono::FixedOffset;
-use rig_meter::collectors::agents::{Parsed, claude, log_file, qwen};
-use rig_meter::db::models::UsageRecord;
+use rig_core::collectors::agents::{Parsed, claude, log_file, qwen};
+use rig_core::db::models::UsageRecord;
 use std::fs;
 use std::io::Write;
 use tempfile::TempDir;

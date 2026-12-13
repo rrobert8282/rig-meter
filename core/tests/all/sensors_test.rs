@@ -1,11 +1,11 @@
-use rig_meter::collectors::lhm::{Node, Reading, flatten, map, parse_value};
-use rig_meter::collectors::power::{DAY, add_estimate, cost, estimate, kwh, kwh_per_day};
-use rig_meter::db::{self, maintenance, samples::MetricIds};
-use rig_meter::live::Live;
-use rig_meter::power_page::{CHART_DAYS, load_energy};
-use rig_meter::sample::Sample;
-use rig_meter::thermals::{self, Row};
-use rig_meter::{collectors::lhm::SensorInfo, format};
+use rig_core::collectors::lhm::{Node, Reading, flatten, map, parse_value};
+use rig_core::collectors::power::{DAY, add_estimate, cost, estimate, kwh, kwh_per_day};
+use rig_core::db::{self, maintenance, samples::MetricIds};
+use rig_core::energy::{CHART_DAYS, EnergyHistory, load_energy};
+use rig_core::live::Live;
+use rig_core::sample::Sample;
+use rig_core::thermals::{self, Row};
+use rig_core::{collectors::lhm::SensorInfo, format};
 
 const TS: i64 = 1_000;
 
@@ -345,9 +345,9 @@ fn test_format_sensor_units() {
 }
 
 #[test]
-fn test_power_page_loads_on_first_refresh() {
-    let mut page = rig_meter::power_page::PowerPage::new(Some(db::open(":memory:").unwrap()));
-    assert_eq!(page.today_kwh(), None);
-    page.refresh();
-    assert_eq!(page.today_kwh(), Some(0.0));
+fn test_energy_history_loads_on_first_refresh() {
+    let mut history = EnergyHistory::new(Some(db::open(":memory:").unwrap()));
+    assert_eq!(history.today_kwh(), None);
+    history.refresh();
+    assert_eq!(history.today_kwh(), Some(0.0));
 }

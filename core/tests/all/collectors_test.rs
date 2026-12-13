@@ -1,9 +1,9 @@
-use rig_meter::collectors::{
+use rig_core::collectors::{
     disk_io::DiskIo,
     processes::{Processes, is_wsl},
     system::{SystemCollector, counter_delta, mbit_per_s},
 };
-use rig_meter::sample::Sample;
+use rig_core::sample::Sample;
 
 fn value(out: &[Sample], key: &str) -> Option<f64> {
     out.iter().find(|s| s.key == key).map(|s| s.value)

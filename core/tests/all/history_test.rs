@@ -1,8 +1,8 @@
-use rig_meter::db::samples::{self, MetricIds};
-use rig_meter::db::{self, maintenance};
-use rig_meter::history::{self, History, Range};
-use rig_meter::live::{Live, WINDOW};
-use rig_meter::sample::Sample;
+use rig_core::db::samples::{self, MetricIds};
+use rig_core::db::{self, maintenance};
+use rig_core::history::{self, History, Range};
+use rig_core::live::{Live, WINDOW};
+use rig_core::sample::Sample;
 
 const DAY: i64 = 86_400;
 

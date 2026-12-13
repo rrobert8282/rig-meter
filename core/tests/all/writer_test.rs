@@ -1,5 +1,5 @@
-use rig_meter::db::writer::Averager;
-use rig_meter::sample::Sample;
+use rig_core::db::writer::Averager;
+use rig_core::sample::Sample;
 
 #[test]
 fn test_averager_default_add_returns_empty_vec() {

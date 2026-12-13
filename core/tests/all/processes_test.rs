@@ -1,7 +1,7 @@
-use rig_meter::collectors::processes::{group, top};
-use rig_meter::db::models::ProcessRow;
-use rig_meter::db::{self, maintenance, processes};
-use rig_meter::processes_page::{largest, process_label};
+use rig_core::collectors::processes::{group, top};
+use rig_core::collectors::processes::{largest, process_label};
+use rig_core::db::models::ProcessRow;
+use rig_core::db::{self, maintenance, processes};
 
 const MB: f64 = 1_048_576.0;
 
