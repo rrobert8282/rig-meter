@@ -11,6 +11,7 @@ use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
 use rig_meter::sample::Sample;
+use rig_meter::settings_page::SettingsPage;
 use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, PAGES, Pages};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -73,6 +74,7 @@ impl Rig {
                 speedtest::spawn(0, None, db_sender),
             ),
             processes: ProcessesPage::new(db::open(":memory:").ok()),
+            settings: SettingsPage::new(None),
             history: History::new(db::open(":memory:").ok()),
         };
         // Alerts show at once, so a frame can show them.

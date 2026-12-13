@@ -23,6 +23,8 @@ pub struct Agents {
     pub claude_projects: PathBuf,
     pub qwen_usage: PathBuf,
     pub opencode_db: PathBuf,
+    /// Runs the opencode-mcp helper makes in a sandbox, which never reach `opencode_db`.
+    pub opencode_runs: PathBuf,
 }
 
 impl Default for Agents {
@@ -31,6 +33,8 @@ impl Default for Agents {
             claude_projects: r"\\wsl.localhost\Ubuntu\home\user\.claude\projects".into(),
             qwen_usage: r"\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl".into(),
             opencode_db: r"\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db"
+                .into(),
+            opencode_runs: r"\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl"
                 .into(),
         }
     }

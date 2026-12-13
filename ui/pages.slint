@@ -742,3 +742,58 @@ export component AgentsPage inherits VerticalLayout {
         color: Theme.warning;
     }
 }
+
+export component SettingsPage inherits VerticalLayout {
+    in property <bool> launch-on-startup;
+    in property <string> note;
+    callback launch-on-startup-changed(bool);
+
+    spacing: Theme.spacing;
+    alignment: start;
+
+    Card {
+        title: "Startup";
+
+        HorizontalLayout {
+            spacing: 6px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+
+                Text {
+                    text: "Launch on startup";
+                    color: Theme.text;
+                }
+
+                Text {
+                    text: "Opens rig-meter when you sign in to Windows, so logging starts right away.";
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            Pill {
+                text: "Off";
+                selected: !root.launch-on-startup;
+                clicked => {
+                    root.launch-on-startup-changed(false);
+                }
+            }
+
+            Pill {
+                text: "On";
+                selected: root.launch-on-startup;
+                clicked => {
+                    root.launch-on-startup-changed(true);
+                }
+            }
+        }
+    }
+
+    Text {
+        text: root.note;
+        color: Theme.warning;
+        wrap: word-wrap;
+    }
+}

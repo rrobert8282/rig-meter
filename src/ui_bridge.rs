@@ -12,6 +12,7 @@ use crate::network_page::{self, NetworkPage, Traffic};
 use crate::power_page::PowerPage;
 use crate::processes_page::ProcessesPage;
 use crate::sample::Sample;
+use crate::settings_page::SettingsPage;
 use crate::status::level;
 use crate::ui::{Alert, AppWindow, Bar, Fact, ThermalRow, Tile};
 use crate::{chart, format, thermals};
@@ -22,7 +23,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 /// Sidebar entries; their order is the page numbers below and in `ui/app.slint`.
-pub const PAGES: [&str; 8] = [
+pub const PAGES: [&str; 9] = [
     "Overview",
     "CPU & GPU",
     "Memory & Storage",
@@ -31,6 +32,7 @@ pub const PAGES: [&str; 8] = [
     "Thermals",
     "Processes",
     "Agents",
+    "Settings",
 ];
 
 const OVERVIEW: i32 = 0;
@@ -41,6 +43,7 @@ const POWER: i32 = 4;
 const THERMALS: i32 = 5;
 const PROCESSES: i32 = 6;
 const AGENTS: i32 = 7;
+const SETTINGS: i32 = 8;
 /// The Agents page reads the database, which only changes every few seconds.
 const AGENTS_EVERY_TICKS: u32 = 5;
 const MB: f64 = 1_048_576.0;
@@ -53,6 +56,7 @@ pub struct Pages {
     pub power: PowerPage,
     pub network: NetworkPage,
     pub processes: ProcessesPage,
+    pub settings: SettingsPage,
     /// The range picked in the top bar, for every history chart.
     pub history: History,
 }
@@ -170,6 +174,20 @@ pub fn start(
         }
     });
 
+    window.on_launch_on_startup_changed({
+        let state = state.clone();
+        let window = window.as_weak();
+        move |enabled| {
+            if let Some(window) = window.upgrade() {
+                state
+                    .borrow()
+                    .pages
+                    .settings
+                    .set_launch_on_startup(&window, enabled);
+            }
+        }
+    });
+
     let timer = Timer::default();
     let window = window.as_weak();
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
@@ -265,6 +283,7 @@ fn show(window: &AppWindow, state: &mut State) {
             state.pages.processes.show(window, live, &top);
         }
         AGENTS => state.pages.agents.refresh(window),
+        SETTINGS => state.pages.settings.show(window),
         _ => {}
     }
     let error = state

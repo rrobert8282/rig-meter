@@ -42,7 +42,7 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 1 s |
 | System | Uptime, process count | | `sysinfo` | 60 s |
 | System | Top 10 processes by CPU and by memory, grouped by name | %, MB | Windows PDH counters | 5 s, stored every 60 s |
-| Agents | Claude Code, Qwen and opencode token usage | tokens | log files, opencode's database ([Agents](#agents-token-meter)) | 5 s |
+| Agents | Claude Code, Qwen and opencode token usage | tokens | log files (including opencode's sandboxed runs), opencode's database ([Agents](#agents-token-meter)) | 5 s |
 
 ### Tier 2
 
@@ -207,6 +207,14 @@ copied to `%TEMP%\rig-meter` and the copy is read: only messages with `time_upda
 position kept in `source_offsets` like a log's byte offset. A message still being written is read again when it
 changes, and the store keeps its largest counts.
 
+#### opencode runs log
+
+`\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl`. When Claude delegates to opencode, the opencode-mcp
+helper runs it in a sandbox whose home folder is thrown away, so those messages never reach `opencode.db`. The helper
+logs one line per finished run instead, in the Qwen log's format. Both sources add up to the opencode numbers, and no
+run is in both. A run counts as one request and one session, whatever its number of steps, with `opencode_run` in the
+model column because the log doesn't name the model. Runs without tokens count nothing.
+
 #### Reading the logs
 
 - **Incremental:** the logs only grow. Each file's byte offset is stored in the database (`source_offsets`), so a
@@ -272,6 +280,7 @@ They reload once a new slot has passed. Values printed as text (tiles, facts) an
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the last 10 minutes. |
 | **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
 | **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output), tokens-per-day stacked bars, sortable session table. |
+| **Settings** | Launch on startup, on or off. |
 
 ### Style
 
@@ -392,6 +401,8 @@ src/
   agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
   network_page.rs      the Network page: throughput, ping, speed tests, data used per day
   processes_page.rs    the Processes page: top lists now or at a picked moment, 24-hour CPU chart
+  settings_page.rs     the Settings page
+  startup.rs           launch at login, through the registry
   power_page.rs        the Power page: live estimate, energy per day and month (read once a minute)
   thermals.rs          the Thermals page's rows: grouped sensors with min / max
   usage.rs             token sums, ranges, per-day bars, table sorting
@@ -427,7 +438,7 @@ src/
     writer.rs          the writer thread and the 5-second averager
 migrations/            Diesel migrations
 tools/
-  install.sh           build, copy to Windows, desktop and Startup shortcuts
+  install.sh           build, back up the data, update the desktop .exe
   make_icon.py         draws ui/icon.png and ui/icon.ico
 tests/                 integration tests, fixtures/ for sample input
 ```
@@ -493,6 +504,7 @@ folder.
 claude_projects = '\\wsl.localhost\Ubuntu\home\user\.claude\projects'
 qwen_usage = '\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl'
 opencode_db = '\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db'
+opencode_runs = '\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl'
 
 [sensors]
 lhm_url = 'http://localhost:8085/data.json'
@@ -535,9 +547,16 @@ cargo build --release   # target/x86_64-pc-windows-gnu/release/rig-meter.exe, a 
 
 `#![windows_subsystem = "windows"]` in `main.rs` so no console window opens.
 
-To install or update, close the app and run `tools/install.sh`. It builds the release `.exe` and copies it to
-`%LOCALAPPDATA%\Programs\rig-meter`, so it runs without WSL. It also makes shortcuts on the desktop and in the Startup
-folder, so the app runs at login, next to LibreHardwareMonitor.
+To install or update, run `tools/install.sh`. It builds the release `.exe`, closes the app if it's open (as if with the
+X, so the last readings are saved), copies the database and settings to `%APPDATA%\rig-meter\backup`, replaces
+`rig-meter.exe` on the desktop and opens it. The history isn't in the `.exe`, so updating never loses it. Only the
+backup from before the latest update is kept. To restore it, close the app, delete `rig-meter.db*` and copy the
+backup's files back.
+
+**Launch on startup** (Settings page, `startup.rs`) adds the running `.exe` to
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which needs no admin rights. The registry is the only place it's
+kept: the page reads it there, so it also shows "Off" when the entry was switched off in Task Manager or the `.exe`
+has moved since (switch it on again from the new place).
 
 The icon (a live chart on a dark card, in the default look's colours) is drawn by `tools/make_icon.py` with the Python
 standard library; run it again after changing the design. `build.rs` embeds `ui/icon.ico` in the `.exe` with
@@ -567,6 +586,7 @@ standard library; run it again after changing the design. `build.rs` embeds `ui/
 - `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting.
 - `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
   values that must not flicker, a hold of 0, the events stored, newest first.
+- `startup.rs`: on, off, another copy's entry, switched off in Task Manager, all under a throwaway registry key.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.
 - `history.rs`: pill order, a day of minute rollups into slots with the gaps left empty, Live reading memory.

@@ -1,31 +1,39 @@
 #!/usr/bin/env bash
-# Builds the release .exe and installs it on Windows: copied to %LOCALAPPDATA%\Programs\rig-meter (so it runs
-# without WSL), with shortcuts on the desktop and in the Startup folder (runs at login). Run it again to update.
+# Builds the release .exe and updates the copy on the Windows desktop: closes the app, backs up its database and
+# settings, replaces the .exe and opens it again. The history lives in %APPDATA%\rig-meter and is only read here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo build --release
-if tasklist.exe /FI "IMAGENAME eq rig-meter.exe" /NH | grep -q rig-meter.exe; then
-    echo "rig-meter is running: close it, then run this again." >&2
-    exit 1
-fi
-
 exe=$(wslpath -w target/x86_64-pc-windows-gnu/release/rig-meter.exe)
-powershell.exe -NoProfile -Command "
-    \$ErrorActionPreference = 'Stop'
-    \$dir = Join-Path \$env:LOCALAPPDATA 'Programs\rig-meter'
-    \$target = Join-Path \$dir 'rig-meter.exe'
-    New-Item -ItemType Directory -Force \$dir | Out-Null
-    Copy-Item -Force '$exe' \$target
-    \$shell = New-Object -ComObject WScript.Shell
-    foreach (\$folder in 'Desktop', 'Startup') {
-        \$link = \$shell.CreateShortcut((Join-Path \$shell.SpecialFolders(\$folder) 'rig-meter.lnk'))
-        \$link.TargetPath = \$target
-        \$link.WorkingDirectory = \$dir
-        \$link.IconLocation = \"\$target,0\"
-        \$link.Description = 'rig-meter'
-        \$link.Save()
-        Write-Output \$link.FullName
-    }
-    Write-Output \$target
-" | tr -d '\r'
+
+# No double quotes in here: they don't survive the trip to powershell.exe.
+update=$(cat <<'POWERSHELL'
+$ErrorActionPreference = 'Stop'
+$target = Join-Path ([Environment]::GetFolderPath('Desktop')) 'rig-meter.exe'
+$data = Join-Path $env:APPDATA 'rig-meter'
+$backup = Join-Path $data 'backup'
+
+# Closed like with the X, never killed: the app saves its last readings on the way out.
+foreach ($app in Get-Process rig-meter -ErrorAction SilentlyContinue) {
+    $null = $app.CloseMainWindow()
+    if (-not $app.WaitForExit(15000)) { throw 'rig-meter did not close. Close it and run this again.' }
+}
+
+if (Test-Path (Join-Path $data 'rig-meter.db')) {
+    # One backup, from before the latest update. A -wal file left from an older one would not match the database.
+    if (Test-Path $backup) { Remove-Item -Recurse $backup }
+    $null = New-Item -ItemType Directory $backup
+    Get-ChildItem $data -File | Copy-Item -Destination $backup
+    Write-Output ('Backed up to ' + $backup)
+}
+
+# Copied next to it first, so a failed copy leaves the old version in place.
+Copy-Item -Force $source ($target + '.new')
+Move-Item -Force ($target + '.new') $target
+Start-Process $target
+Write-Output ('Updated and opened ' + $target)
+POWERSHELL
+)
+powershell.exe -NoProfile -Command "\$source = '$exe'
+$update" | tr -d '\r'

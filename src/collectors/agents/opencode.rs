@@ -6,11 +6,15 @@
 //! and the copy is read. Messages are read from where the last pass stopped (`time_updated`, in ms, kept in
 //! `source_offsets` like a log file's byte offset); a message still being written is read again when it changes,
 //! and the store keeps its largest counts.
+//!
+//! The opencode-mcp helper runs opencode in a sandbox with a throwaway home folder, so those messages never reach this
+//! database. The helper logs each run's totals itself; `parse_run` reads that log.
 
-use super::Parsed;
 use super::claude::folder_name;
+use super::{Parsed, qwen};
 use crate::db::models::UsageRecord;
-use crate::usage::OPENCODE;
+use crate::usage::{OPENCODE, QWEN};
+use chrono::FixedOffset;
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Text};
 use serde::Deserialize;
@@ -85,6 +89,27 @@ pub fn parse_message(id: &str, session: &str, data: &str) -> Parsed {
         output: tokens.output + tokens.reasoning,
         ok: None,
         returned_chars: 0,
+    })
+}
+
+/// One line of the opencode-mcp log, which has the Qwen log's format: one sandboxed run with its total tokens.
+pub fn parse_run(text: &str, offset: FixedOffset) -> Parsed {
+    let call = match qwen::parse_line(text, offset) {
+        Parsed::Record(call) => call,
+        other => return other,
+    };
+    // Like a failed call in the database.
+    if call.input + call.output == 0 {
+        return Parsed::Ignored;
+    }
+    let key = call.dedupe_key.replacen(QWEN, OPENCODE, 1);
+    Parsed::Record(UsageRecord {
+        agent: OPENCODE.to_owned(),
+        // Each run is its own session; the log doesn't name the model, so the tool stands in.
+        session: Some(key.clone()),
+        dedupe_key: key,
+        model: call.tool.clone().unwrap_or_default(),
+        ..call
     })
 }
 

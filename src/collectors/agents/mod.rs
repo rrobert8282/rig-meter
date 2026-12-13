@@ -1,5 +1,5 @@
-//! The agents thread: every 5 seconds it reads what the Claude Code transcripts, the Qwen log and opencode's database
-//! gained since last time and sends the new records to the writer.
+//! The agents thread: every 5 seconds it reads what the Claude Code transcripts, the Qwen log, opencode's database and
+//! the log of its sandboxed runs gained since last time and sends the new records to the writer.
 
 pub mod claude;
 pub mod log_file;
@@ -75,14 +75,24 @@ fn run(
                 read(&path, &mut offsets, &mut batch, &status, claude::parse_line);
             }
         }
+        // The helpers' logs hold local times without a zone.
+        let offset = Local::now().offset().fix();
         if reachable(&paths.qwen_usage, &status) {
-            let offset = Local::now().offset().fix();
             read(
                 &paths.qwen_usage,
                 &mut offsets,
                 &mut batch,
                 &status,
                 |line| qwen::parse_line(line, offset),
+            );
+        }
+        if reachable(&paths.opencode_runs, &status) {
+            read(
+                &paths.opencode_runs,
+                &mut offsets,
+                &mut batch,
+                &status,
+                |line| opencode::parse_run(line, offset),
             );
         }
         if reachable(&paths.opencode_db, &status) {

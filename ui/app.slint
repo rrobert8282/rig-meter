@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Alert, Bar, DayBar, Fact, Pill, ThermalRow, Tile, UsageRow } from "widgets.slint";
-import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, ThermalsPage } from "pages.slint";
+import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, SettingsPage, ThermalsPage } from "pages.slint";
 
 export { Alert, Bar, DayBar, Fact, Theme, ThermalRow, Tile, UsageRow }
 
@@ -137,6 +137,10 @@ export component AppWindow inherits Window {
     in property <string> agents-note;
     callback agents-changed();
     callback agents-sort(int);
+
+    in property <bool> launch-on-startup;
+    in property <string> settings-note;
+    callback launch-on-startup-changed(bool);
 
     title: "rig-meter";
     preferred-width: 1280px;
@@ -391,6 +395,15 @@ export component AppWindow inherits Window {
                 }
                 show-now => {
                     root.processes-now();
+                }
+            }
+
+            if root.current-page == 8: SettingsPage {
+                vertical-stretch: 1;
+                launch-on-startup: root.launch-on-startup;
+                note: root.settings-note;
+                launch-on-startup-changed(enabled) => {
+                    root.launch-on-startup-changed(enabled);
                 }
             }
         }

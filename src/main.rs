@@ -8,6 +8,8 @@ use rig_meter::history::History;
 use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
+use rig_meter::settings_page::SettingsPage;
+use rig_meter::startup::Startup;
 use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, Pages};
 use slint::winit_030::WinitWindowAccessor;
@@ -82,6 +84,7 @@ fn main() -> Result<(), slint::PlatformError> {
         power: PowerPage::new(open_database().ok()),
         network: NetworkPage::new(open_database().ok(), speedtest),
         processes: ProcessesPage::new(open_database().ok()),
+        settings: SettingsPage::new(Startup::for_this_app().ok()),
         history: History::new(open_database().ok()),
     };
 
