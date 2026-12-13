@@ -467,6 +467,12 @@ export struct UsageRow {
     cells: [string],
 }
 
+export struct EventRow {
+    when: string,
+    message: string,
+    level: int,
+}
+
 // Columns split the width by their shares (stretch with no preferred width, so cell text can't push them around);
 // numbers are right-aligned.
 export component UsageTable inherits VerticalLayout {
@@ -542,6 +548,44 @@ export component UsageTable inherits VerticalLayout {
     }
 }
 
+// The Timeline page's events: a severity dot, the time and what happened.
+export component EventList inherits VerticalLayout {
+    in property <[EventRow]> rows;
+
+    spacing: 4px;
+    alignment: start;
+
+    for row in root.rows: HorizontalLayout {
+        height: 28px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: Theme.pill(self.width);
+                background: Theme.level-color(row.level);
+            }
+        }
+
+        Text {
+            width: 130px;
+            text: row.when;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: row.message;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 // One line of the Thermals page: a group title, or a sensor with its current, lowest and highest value.
 export struct ThermalRow {
     header: bool,
@@ -601,6 +645,48 @@ export component ThermalList inherits VerticalLayout {
             color: Theme.text-muted;
             horizontal-alignment: right;
             vertical-alignment: center;
+        }
+    }
+}
+
+// A setting that is on or off, with what it does.
+export component Switch inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> description;
+    in property <bool> on;
+    callback toggled(bool);
+
+    spacing: 6px;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 4px;
+
+        Text {
+            text: root.label;
+            color: Theme.text;
+        }
+
+        Text {
+            text: root.description;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+
+    Pill {
+        text: "Off";
+        selected: !root.on;
+        clicked => {
+            root.toggled(false);
+        }
+    }
+
+    Pill {
+        text: "On";
+        selected: root.on;
+        clicked => {
+            root.toggled(true);
         }
     }
 }

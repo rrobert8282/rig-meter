@@ -24,7 +24,11 @@ pub enum Message {
     SpeedTest(SpeedTest),
     /// One snapshot of the top processes.
     Processes(Vec<ProcessRow>),
-    Event(Event),
+    /// Events, and how far their log was read when they come from one.
+    Events {
+        events: Vec<Event>,
+        offsets: Vec<(String, i64)>,
+    },
     /// Save what's pending and exit, even if other threads still hold a sender.
     Stop,
 }
@@ -107,9 +111,9 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
                 }
                 false
             }
-            Ok(Message::Event(event)) => {
-                if let Err(err) = events::insert(&mut conn, &event) {
-                    eprintln!("writing an event failed: {err}");
+            Ok(Message::Events { events, offsets }) => {
+                if let Err(err) = events::store(&mut conn, &events, &offsets) {
+                    eprintln!("writing events failed: {err}");
                 }
                 false
             }

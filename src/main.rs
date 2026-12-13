@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 
-use rig_core::collectors::{self, agents, ping, speedtest};
+use rig_core::collectors::{self, agents, background, event_log, ping, speedtest};
 use rig_core::config::{self, Config};
 use rig_core::db::{self, network, writer};
 use rig_core::history::History;
@@ -10,6 +10,7 @@ use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
 use rig_meter::settings_page::SettingsPage;
+use rig_meter::timeline_page::TimelinePage;
 use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, Pages};
 use slint::winit_030::WinitWindowAccessor;
@@ -84,10 +85,16 @@ fn main() -> Result<(), slint::PlatformError> {
         power: PowerPage::new(open_database().ok()),
         network: NetworkPage::new(open_database().ok(), speedtest),
         processes: ProcessesPage::new(open_database().ok()),
+        timeline: TimelinePage::new(open_database().ok()),
         settings: SettingsPage::new(Startup::for_this_app().ok()),
         history: History::new(open_database().ok()),
     };
 
+    let events_read_to = offsets.remove(event_log::OFFSET_KEY);
+    background::spawn(
+        events_read_to.map(|micros| micros as i64),
+        db_sender.clone(),
+    );
     agents::spawn(
         config.agents.clone(),
         offsets,
@@ -160,16 +167,12 @@ fn paint_title_bar(window: &AppWindow) {
     });
 }
 
-/// Keeps the look for the next start. A config file that didn't load is left as the user wrote it.
+/// Keeps the look for the next start.
 fn save_look(theme: &Theme) {
-    let Some(path) = config::default_path() else {
-        return;
-    };
-    if let Ok(mut config) = config::load_or_create(&path) {
+    let _ = config::update(|config| {
         config.ui.terminal = theme.get_terminal();
         config.ui.scanlines = theme.get_scanlines();
-        let _ = config::save(&path, &config);
-    }
+    });
 }
 
 fn load_config() -> Result<Config, String> {

@@ -7,6 +7,7 @@ mod chart_test;
 mod collectors_test;
 mod config_test;
 mod db_test;
+mod event_log_test;
 mod format_test;
 mod history_test;
 mod network_test;

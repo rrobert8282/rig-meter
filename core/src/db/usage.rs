@@ -36,16 +36,20 @@ pub fn store(
                 ))
                 .execute(conn)?;
         }
-        for (path, offset) in offsets {
-            diesel::replace_into(source_offsets::table)
-                .values((
-                    source_offsets::path.eq(path),
-                    source_offsets::byte_offset.eq(offset),
-                ))
-                .execute(conn)?;
-        }
-        Ok(())
+        save_offsets(conn, offsets)
     })
+}
+
+pub fn save_offsets(conn: &mut SqliteConnection, offsets: &[(String, i64)]) -> QueryResult<()> {
+    for (path, offset) in offsets {
+        diesel::replace_into(source_offsets::table)
+            .values((
+                source_offsets::path.eq(path),
+                source_offsets::byte_offset.eq(offset),
+            ))
+            .execute(conn)?;
+    }
+    Ok(())
 }
 
 pub fn offsets(conn: &mut SqliteConnection) -> QueryResult<HashMap<String, u64>> {

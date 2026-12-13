@@ -1,13 +1,22 @@
-//! The events table: alerts raised and cleared.
+//! The events table: alerts raised and cleared, and what the Windows event log reports.
 
 use super::models::Event;
 use super::schema::events;
+use super::usage::save_offsets;
 use diesel::prelude::*;
 
-pub fn insert(conn: &mut SqliteConnection, event: &Event) -> QueryResult<usize> {
-    diesel::insert_into(events::table)
-        .values(event)
-        .execute(conn)
+/// Saves events and how far their log was read together, so a crash can't store one twice or skip it.
+pub fn store(
+    conn: &mut SqliteConnection,
+    events: &[Event],
+    offsets: &[(String, i64)],
+) -> QueryResult<()> {
+    conn.transaction(|conn| {
+        diesel::insert_into(events::table)
+            .values(events)
+            .execute(conn)?;
+        save_offsets(conn, offsets)
+    })
 }
 
 /// The latest `limit` events, newest first.

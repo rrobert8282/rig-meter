@@ -42,6 +42,7 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 | Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 1 s |
 | System | Uptime, process count | | `sysinfo` | 60 s |
 | System | Top 10 processes by CPU and by memory, grouped by name | %, MB | Windows PDH counters | 5 s, stored every 60 s |
+| Events | Hardware errors, unexpected shutdowns, sleep and wake, app crashes and hangs | | Windows event log | 60 s |
 | Agents | Claude Code, Qwen and opencode token usage | tokens | log files (including opencode's sandboxed runs), opencode's database ([Agents](#agents-token-meter)) | 5 s |
 
 ### Tier 2
@@ -49,10 +50,8 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 - Disk SMART health, NVMe wear (% used) and drive temperature.
 - Battery charge, charge/discharge rate and wear, if this is ever run on a laptop.
 - Wi-Fi signal strength and link speed; public IP changes.
-- Windows events: WHEA hardware errors, unexpected shutdowns (Kernel-Power 41), application crashes, sleep / wake.
 - Size growth of the WSL `ext4.vhdx`.
 - Real wall power from a smart plug with a local HTTP API (Shelly, Tasmota) instead of the estimate.
-- Alerts as Windows toast notifications (tier 1 shows them inside the app only).
 
 ## Data sources
 
@@ -111,6 +110,14 @@ keeps working.
   difference between consecutive round trips; loss is counted over the last 60 pings. Each target pings once every
   5 seconds (1-second timeout) as `ping.<target>.latency`, `.jitter` and `.loss`; a lost ping has no latency
   sample, so the chart doesn't draw it as 0 ms. A target that can't be resolved (offline, no gateway) counts as lost.
+
+### Windows event log
+
+Read once a minute with `EvtQuery`, without admin rights, one query over the System and Application logs: WHEA
+warnings and errors, Kernel-Power 41 (stopped without shutting down) and 42 (sleep), Power-Troubleshooter 1 (wake),
+Application Error 1000 and Application Hang 1002. The position, the last event's time in microseconds, is kept in
+`source_offsets` and saved in one transaction with the events; the first read goes back 7 days. Windows compares
+times more coarsely than it stores them, so events at or before the position are dropped in our code too.
 
 ### Speed test
 
@@ -280,7 +287,8 @@ They reload once a new slot has passed. Values printed as text (tiles, facts) an
 | **Thermals** | Every sensor and fan, grouped by hardware, with min / max over the last 10 minutes. |
 | **Processes** | Top 10 by CPU and by memory now, grouped by name (every `chrome` together, with their count); click the 24-hour CPU chart to see the snapshot from that moment. |
 | **Agents** | The token meter: stat tiles (Claude output, Claude input with cache-read %, Qwen output with ok %, tokens saved "upper bound", opencode output), tokens-per-day stacked bars, sortable session table. |
-| **Settings** | Launch on startup, on or off. |
+| **Timeline** | What happened, newest first: alerts raised and over, hardware errors, unexpected shutdowns, sleep and wake, app crashes. |
+| **Settings** | Launch on startup and Windows notifications, on or off. |
 
 ### Style
 
@@ -317,6 +325,10 @@ neither a spike nor a value hovering at its limit flickers the banner. While sho
 ("CPU at 92 °C"). Raising and clearing are stored in the `events` table. Active alerts, worst first, fill a banner on
 the Overview; other pages show the worst in the top bar, with "+N more".
 
+A raised alert also shows as a Windows notification (`notify.rs`), unless `notifications` is off. It uses a
+notification area icon, whose messages Windows 10 and 11 show as toasts: no extra crate or app registration. The icon
+stays while an alert is active.
+
 ## Storage
 
 **SQLite** in WAL mode, through **Diesel**. SQLite is one file, needs no server, and handles this write rate easily
@@ -341,7 +353,7 @@ samples_1m     metric_id, ts, min, avg, max               1-minute rollups      
 samples_1h     metric_id, ts, min, avg, max               1-hour rollups         PK (metric_id, ts), WITHOUT ROWID
 speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
 process_snaps  ts, name, count, cpu_pct, mem_mb           top processes per minute PK (ts, name), WITHOUT ROWID
-events         id, ts, kind (alert, alert_cleared), subject ("cpu.package.temp"), message       index on ts
+events         id, ts, kind (alert, alert_cleared, shutdown, app_crash, …), subject, message      index on ts
 usage_records  one row per Claude request or Qwen call     columns as UsageRecord below; UNIQUE dedupe_key, index on ts
 source_offsets path, byte_offset                          incremental log reading                WITHOUT ROWID
 ```
@@ -404,11 +416,13 @@ src/                   the app
   agents_page.rs       the Agents page: reads usage from the database every 5 s while it's open
   network_page.rs      the Network page: throughput, ping, speed tests, data used per day
   processes_page.rs    the Processes page: top lists now or at a picked moment, 24-hour CPU chart
+  timeline_page.rs     the Timeline page: the events table
   settings_page.rs     the Settings page
   power_page.rs        the Power page: live estimate, energy per day and month (read once a minute)
 core/
   src/
     alerts.rs          thresholds, the hold before an alert shows or clears
+    notify.rs          Windows notifications
     startup.rs         launch at login, through the registry
     thermals.rs        the Thermals page's rows: grouped sensors with min / max
     usage.rs           token sums, ranges, per-day bars, table sorting
@@ -418,6 +432,7 @@ core/
     format.rs          numbers as the UI shows them
     status.rs          ok / warning / critical levels
     sample.rs          Sample { key, ts, value }
+    wide.rs            UTF-16 strings for Windows calls
     config.rs          config.toml
     energy.rs          energy per day and month, read once a minute
     network_history.rs speed tests and data used per day, read for the Network page
@@ -431,6 +446,8 @@ core/
       gpu.rs           NVML (NVIDIA)
       lhm.rs           LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
       power.rs         system power estimate, energy and cost maths
+      background.rs    the background thread: what's too slow for the one-second beat
+      event_log.rs     the Windows event log
       ping.rs          the ping thread: ICMP to the gateway and internet hosts
       speedtest.rs     the speed test thread (Cloudflare)
     db/
@@ -439,7 +456,7 @@ core/
       models.rs        Queryable / Insertable structs
       samples.rs       write and read samples and rollups
       usage.rs         store usage records and offsets; the Agents page queries
-      events.rs        alerts raised and cleared
+      events.rs        alerts and Windows events
       network.rs       speed test history; traffic sums per day
       processes.rs     process snapshots
       maintenance.rs   rollups and retention
@@ -462,6 +479,7 @@ No async runtime: `std::thread` and `std::sync::mpsc` are enough.
 - **Ping thread:** every 5 seconds, separate because a lost ping blocks for its 1-second timeout.
 - **Speed test thread:** separate, because a test takes 10–20 seconds and would block the other collectors. Waits on
   a channel for "Run now" or the next scheduled time.
+- **Background thread:** once a minute, the sources too slow for the collector: the Windows event log.
 - **Agents thread:** polls the log files every 5 seconds.
 - **Writer thread:** owns the only write connection; batches inserts, runs rollups and retention.
 - **UI thread:** a `slint::Timer` every second drains the latest snapshot and updates the models. History queries
@@ -497,7 +515,7 @@ pub struct UsageRecord {
 | `slint` (+ `slint-build`) | UI; only `backend-winit` and `renderer-software` features |
 | `sysinfo` | CPU, memory, disks, network, processes |
 | `nvml-wrapper` | NVIDIA GPU, including power |
-| `windows-sys` | PDH counters, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
+| `windows-sys` | PDH counters, the event log, notifications, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
 | `ureq` (`native-tls-no-default`) | blocking HTTP: LHM JSON and the speed test, TLS through Windows' schannel |
 | `diesel` (`sqlite`), `diesel_migrations`, `libsqlite3-sys` (`bundled`) | typed database access and migrations |
 | `serde`, `serde_json` | log lines and LHM JSON, with `#[serde(default)]`, ignoring unknown fields |
@@ -535,6 +553,7 @@ temp_c = 90
 disk_free_pct = 10
 packet_loss_pct = 2
 hold_seconds = 30
+notifications = true       # switched on the Settings page
 
 [ui]
 terminal = false           # switched in the sidebar, saved here
@@ -608,6 +627,7 @@ the crate.
 - `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting.
 - `alerts.rs`, `db/events.rs`: each threshold at its limit, the hold before showing and clearing, spikes and hovering
   values that must not flicker, a hold of 0, the events stored, newest first.
+- `collectors/event_log.rs`: each kind of event from its XML, others ignored, nothing read twice from the real log.
 - `startup.rs`: on, off, another copy's entry, switched off in Task Manager, all under a throwaway registry key.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.

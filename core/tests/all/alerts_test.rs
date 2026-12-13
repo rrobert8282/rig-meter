@@ -180,8 +180,7 @@ fn test_events_stored() {
     assert_eq!(cleared.kind, "alert_cleared");
 
     let mut conn = db::open(":memory:").unwrap();
-    events::insert(&mut conn, &raised).unwrap();
-    events::insert(&mut conn, &cleared).unwrap();
+    events::store(&mut conn, &[raised.clone(), cleared.clone()], &[]).unwrap();
     assert_eq!(
         events::recent(&mut conn, 10).unwrap(),
         [cleared.clone(), raised]

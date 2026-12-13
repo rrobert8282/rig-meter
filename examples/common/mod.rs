@@ -4,7 +4,7 @@
 use rig_core::collectors::{SharedHardware, SharedProcesses, speedtest};
 use rig_core::config::Config;
 use rig_core::db;
-use rig_core::db::models::ProcessRow;
+use rig_core::db::models::{Event, ProcessRow};
 use rig_core::history::History;
 use rig_core::sample::Sample;
 use rig_meter::agents_page::AgentsPage;
@@ -12,6 +12,7 @@ use rig_meter::network_page::NetworkPage;
 use rig_meter::power_page::PowerPage;
 use rig_meter::processes_page::ProcessesPage;
 use rig_meter::settings_page::SettingsPage;
+use rig_meter::timeline_page::TimelinePage;
 use rig_meter::ui::{AppWindow, Theme};
 use rig_meter::ui_bridge::{self, PAGES, Pages};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -74,12 +75,14 @@ impl Rig {
                 speedtest::spawn(0, None, db_sender),
             ),
             processes: ProcessesPage::new(db::open(":memory:").ok()),
+            timeline: TimelinePage::new(Some(events_database())),
             settings: SettingsPage::new(None),
             history: History::new(db::open(":memory:").ok()),
         };
         // Alerts show at once, so a frame can show them.
         let mut config = Config::default();
         config.alerts.hold_seconds = 0;
+        config.alerts.notifications = false;
         let timer = ui_bridge::start(
             &app,
             received,
@@ -90,6 +93,7 @@ impl Rig {
             mpsc::channel().0,
         );
         app.show().expect("the window shows");
+        app.invoke_page_changed();
         for t in start..start + 600 {
             samples.send(readings(t)).unwrap();
         }
@@ -161,6 +165,30 @@ fn readings(t: i64) -> Vec<Sample> {
         batch.push(Sample::new("ping.1.1.1.1.loss", t, 2.5));
     }
     batch
+}
+
+fn events_database() -> diesel::SqliteConnection {
+    let mut conn = db::open(":memory:").expect("a database in memory opens");
+    let event = |minute: i64, kind: &str, message: &str| Event {
+        ts: 1_797_000_000 + minute * 60,
+        kind: kind.into(),
+        subject: String::new(),
+        message: message.into(),
+    };
+    let events = [
+        event(
+            0,
+            "shutdown",
+            "Windows stopped without shutting down: power loss, crash or reset",
+        ),
+        event(5, "alert", "GPU at 91 °C (limit 90 °C)"),
+        event(7, "alert_cleared", "GPU at 91 °C (limit 90 °C)"),
+        event(50, "app_crash", "game.exe crashed"),
+        event(90, "sleep", "Went to sleep"),
+        event(400, "wake", "Woke up"),
+    ];
+    db::events::store(&mut conn, &events, &[]).expect("events are stored");
+    conn
 }
 
 fn processes() -> Vec<ProcessRow> {

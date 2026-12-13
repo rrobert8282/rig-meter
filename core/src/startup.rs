@@ -1,6 +1,7 @@
 //! Launching at login: an entry in the user's `Run` registry key, the list Windows shows under "Startup apps".
 //! Windows keeps this setting, not `config.toml`, so the two can't disagree.
 
+use crate::wide::wide;
 use std::io;
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
@@ -116,9 +117,4 @@ fn check(status: WIN32_ERROR) -> io::Result<()> {
     } else {
         Err(io::Error::from_raw_os_error(status as i32))
     }
-}
-
-/// UTF-16 with the closing zero Windows expects.
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
 }

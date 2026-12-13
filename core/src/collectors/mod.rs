@@ -1,7 +1,9 @@
 //! The collector thread reads the machine once a second and sends each batch to the UI and the writer.
 
 pub mod agents;
+pub mod background;
 pub mod disk_io;
+pub mod event_log;
 pub mod gpu;
 pub mod lhm;
 mod pdh;

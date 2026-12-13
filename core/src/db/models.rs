@@ -66,7 +66,7 @@ pub struct ProcessRow {
     pub mem_mb: f64,
 }
 
-/// Something that happened: an alert raised or cleared.
+/// Something that happened: an alert raised or cleared, a crash, a sleep.
 #[derive(Debug, Clone, PartialEq, Insertable, Queryable, Selectable)]
 #[diesel(table_name = super::schema::events)]
 pub struct Event {

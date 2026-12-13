@@ -6,14 +6,16 @@ use crate::network_page::NetworkPage;
 use crate::power_page::PowerPage;
 use crate::processes_page::ProcessesPage;
 use crate::settings_page::SettingsPage;
+use crate::timeline_page::TimelinePage;
 use crate::ui::{Alert, AppWindow, Bar, Fact, ThermalRow, Tile};
-use rig_core::alerts::{self, Alerts};
+use rig_core::alerts::{self, Alerts, Change};
 use rig_core::collectors::{Hardware, LhmState, SharedHardware, SharedProcesses};
 use rig_core::config::Config;
 use rig_core::db::writer::Message;
 use rig_core::history::{History, Range};
 use rig_core::live::{Live, WINDOW};
 use rig_core::network_history::{Traffic, internet_target};
+use rig_core::notify::Notifier;
 use rig_core::sample::Sample;
 use rig_core::status::level;
 use rig_core::{chart, format, thermals};
@@ -24,7 +26,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 /// Sidebar entries; their order is the page numbers below and in `ui/app.slint`.
-pub const PAGES: [&str; 9] = [
+pub const PAGES: [&str; 10] = [
     "Overview",
     "CPU & GPU",
     "Memory & Storage",
@@ -33,6 +35,7 @@ pub const PAGES: [&str; 9] = [
     "Thermals",
     "Processes",
     "Agents",
+    "Timeline",
     "Settings",
 ];
 
@@ -44,9 +47,11 @@ const POWER: i32 = 4;
 const THERMALS: i32 = 5;
 const PROCESSES: i32 = 6;
 const AGENTS: i32 = 7;
-const SETTINGS: i32 = 8;
-/// The Agents page reads the database, which only changes every few seconds.
-const AGENTS_EVERY_TICKS: u32 = 5;
+const TIMELINE: i32 = 8;
+const SETTINGS: i32 = 9;
+/// These pages read the database, which only changes every few seconds.
+const DATABASE_PAGES: [i32; 2] = [AGENTS, TIMELINE];
+const DATABASE_EVERY_TICKS: u32 = 5;
 const MB: f64 = 1_048_576.0;
 const GB: f64 = 1_073_741_824.0;
 const NO_VALUE: &str = "—";
@@ -57,6 +62,7 @@ pub struct Pages {
     pub power: PowerPage,
     pub network: NetworkPage,
     pub processes: ProcessesPage,
+    pub timeline: TimelinePage,
     pub settings: SettingsPage,
     /// The range picked in the top bar, for every history chart.
     pub history: History,
@@ -72,6 +78,7 @@ struct State {
     alerts: Alerts,
     /// Where raised and cleared alerts are stored.
     events: Sender<Message>,
+    notifier: Option<Notifier>,
     ticks: u32,
 }
 
@@ -94,6 +101,7 @@ pub fn start(
         top,
         alerts: Alerts::default(),
         events,
+        notifier: Notifier::new(),
         ticks: 0,
     }));
 
@@ -180,11 +188,25 @@ pub fn start(
         let window = window.as_weak();
         move |enabled| {
             if let Some(window) = window.upgrade() {
+                let state = state.borrow();
                 state
-                    .borrow()
                     .pages
                     .settings
-                    .set_launch_on_startup(&window, enabled);
+                    .set_launch_on_startup(&window, &state.config, enabled);
+            }
+        }
+    });
+
+    window.on_notifications_changed({
+        let state = state.clone();
+        let window = window.as_weak();
+        move |enabled| {
+            if let Some(window) = window.upgrade() {
+                let state = &mut *state.borrow_mut();
+                state
+                    .pages
+                    .settings
+                    .set_notifications(&window, &mut state.config, enabled);
             }
         }
     });
@@ -206,9 +228,12 @@ pub fn start(
         if received {
             check_alerts(&window, state);
         }
-        let on_agents = window.get_current_page() == AGENTS;
-        if (on_agents && state.ticks.is_multiple_of(AGENTS_EVERY_TICKS)) || (!on_agents && received)
-        {
+        let due = if DATABASE_PAGES.contains(&window.get_current_page()) {
+            state.ticks.is_multiple_of(DATABASE_EVERY_TICKS)
+        } else {
+            received
+        };
+        if due {
             show(&window, state);
         }
     });
@@ -221,14 +246,17 @@ fn check_alerts(window: &AppWindow, state: &mut State) {
     let last_test = state.pages.network.last_test().cloned();
     let breaches = alerts::breaches(&state.live, &state.config, last_test.as_ref());
     let hold = i64::from(state.config.alerts.hold_seconds);
-    for change in state.alerts.update(now, breaches, hold) {
-        let _ = state
-            .events
-            .send(Message::Event(alerts::event(&change, now)));
+    let changes = state.alerts.update(now, breaches, hold);
+    let active = state.alerts.active();
+    if !changes.is_empty() {
+        notify(state, &changes, active.is_empty());
+        let events = changes.iter().map(|change| alerts::event(change, now));
+        let _ = state.events.send(Message::Events {
+            events: events.collect(),
+            offsets: Vec::new(),
+        });
     }
-    let active = state
-        .alerts
-        .active()
+    let active = active
         .into_iter()
         .map(|breach| Alert {
             message: breach.message.into(),
@@ -247,6 +275,25 @@ fn check_alerts(window: &AppWindow, state: &mut State) {
         })
         .unwrap_or_default();
     window.set_updated(updated.into());
+}
+
+/// Raised alerts as one Windows notification; its icon goes once every alert is over.
+fn notify(state: &mut State, changes: &[Change], all_clear: bool) {
+    let Some(notifier) = state.notifier.as_mut() else {
+        return;
+    };
+    let raised: Vec<&str> = changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Raised(breach) => Some(breach.message.as_str()),
+            Change::Cleared(_) => None,
+        })
+        .collect();
+    if all_clear {
+        notifier.clear();
+    } else if state.config.alerts.notifications && !raised.is_empty() {
+        notifier.show("rig-meter alert", &raised.join("\n"));
+    }
 }
 
 /// Only the visible page is built: hidden charts would cost CPU for nothing.
@@ -284,7 +331,8 @@ fn show(window: &AppWindow, state: &mut State) {
             state.pages.processes.show(window, live, &top);
         }
         AGENTS => state.pages.agents.refresh(window),
-        SETTINGS => state.pages.settings.show(window),
+        TIMELINE => state.pages.timeline.refresh(window),
+        SETTINGS => state.pages.settings.show(window, config),
         _ => {}
     }
     let error = state

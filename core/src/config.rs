@@ -103,6 +103,8 @@ pub struct Alerts {
     pub packet_loss_pct: f64,
     /// How long a value must stay past its threshold before the alert shows.
     pub hold_seconds: u32,
+    /// Also show them as Windows notifications.
+    pub notifications: bool,
 }
 
 impl Default for Alerts {
@@ -112,6 +114,7 @@ impl Default for Alerts {
             disk_free_pct: 10.0,
             packet_loss_pct: 2.0,
             hold_seconds: 30,
+            notifications: true,
         }
     }
 }
@@ -144,6 +147,14 @@ pub fn load_or_create(path: &Path) -> Result<Config, String> {
         }
         Err(err) => Err(describe(path, err)),
     }
+}
+
+/// Changes the saved config. A file that doesn't load is left as the user wrote it.
+pub fn update(change: impl FnOnce(&mut Config)) -> Result<(), String> {
+    let path = default_path().ok_or("No config folder found.")?;
+    let mut config = load_or_create(&path)?;
+    change(&mut config);
+    save(&path, &config)
 }
 
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {

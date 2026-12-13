@@ -1,6 +1,7 @@
 //! A small wrapper over Windows performance counters (PDH). They need no admin rights and see processes, like
 //! WSL's protected `VmmemWSL`, that can't be opened directly.
 
+use crate::wide::{from_wide, wide};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
@@ -81,20 +82,4 @@ impl Drop for Query {
     fn drop(&mut self) {
         unsafe { PdhCloseQuery(self.query) };
     }
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// Reads a null-terminated UTF-16 string that PDH wrote into our buffer.
-fn from_wide(ptr: *const u16) -> String {
-    if ptr.is_null() {
-        return String::new();
-    }
-    let mut len = 0;
-    while unsafe { *ptr.add(len) } != 0 {
-        len += 1;
-    }
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
 }

@@ -1,9 +1,9 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Alert, Bar, DayBar, Fact, Pill, ThermalRow, Tile, UsageRow } from "widgets.slint";
-import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, SettingsPage, ThermalsPage } from "pages.slint";
+import { Alert, Bar, DayBar, EventRow, Fact, Pill, ThermalRow, Tile, UsageRow } from "widgets.slint";
+import { AgentsPage, CpuGpuPage, MemoryStoragePage, NetworkPage, OverviewPage, PowerPage, ProcessesPage, SettingsPage, ThermalsPage, TimelinePage } from "pages.slint";
 
-export { Alert, Bar, DayBar, Fact, Theme, ThermalRow, Tile, UsageRow }
+export { Alert, Bar, DayBar, EventRow, Fact, Theme, ThermalRow, Tile, UsageRow }
 
 component NavItem inherits Rectangle {
     in property <string> label;
@@ -118,6 +118,9 @@ export component AppWindow inherits Window {
     callback processes-pick(float);
     callback processes-now();
 
+    in property <[EventRow]> timeline-rows;
+    in property <string> timeline-note;
+
     // The top bar's range; the order is `Range::ALL` in src/history.rs.
     in-out property <int> range: 0;
     in property <string> range-span: "last 10 minutes";
@@ -139,8 +142,10 @@ export component AppWindow inherits Window {
     callback agents-sort(int);
 
     in property <bool> launch-on-startup;
+    in property <bool> notifications;
     in property <string> settings-note;
     callback launch-on-startup-changed(bool);
+    callback notifications-changed(bool);
 
     title: "rig-meter";
     preferred-width: 1280px;
@@ -398,12 +403,22 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.current-page == 8: SettingsPage {
+            if root.current-page == 8: TimelinePage {
+                vertical-stretch: 1;
+                rows: root.timeline-rows;
+                note: root.timeline-note;
+            }
+
+            if root.current-page == 9: SettingsPage {
                 vertical-stretch: 1;
                 launch-on-startup: root.launch-on-startup;
+                notifications: root.notifications;
                 note: root.settings-note;
                 launch-on-startup-changed(enabled) => {
                     root.launch-on-startup-changed(enabled);
+                }
+                notifications-changed(enabled) => {
+                    root.notifications-changed(enabled);
                 }
             }
         }
