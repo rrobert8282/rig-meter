@@ -5,7 +5,8 @@
 //! (`server-timing`), measured on an idle line and again on a second connection while the download runs: the
 //! difference is bufferbloat.
 
-use super::system::{is_virtual_interface, mbit_per_s};
+use super::adapters;
+use super::system::{counter_delta, is_virtual_interface, mbit_per_s};
 use crate::db::models::SpeedTest;
 use crate::db::writer::Message;
 use crate::sample::unix_now;
@@ -15,7 +16,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use sysinfo::Networks;
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
@@ -138,18 +138,19 @@ fn set_skipped(shared: &Shared, reason: Option<String>) {
     }
 }
 
-/// The current traffic in Mbit/s when it's above the busy threshold, measured over 2 seconds. `None` also when
-/// it can't be measured: better a distorted test than none.
+/// The current traffic in Mbit/s when it's above the busy threshold, measured over 2 seconds.
 fn busy() -> Option<f64> {
     const SECONDS: u64 = 2;
-    let mut networks = Networks::new_with_refreshed_list().ok()?;
+    let total = || -> u64 {
+        adapters::read()
+            .iter()
+            .filter(|adapter| !is_virtual_interface(&adapter.name))
+            .map(|adapter| adapter.received + adapter.sent)
+            .sum()
+    };
+    let before = total();
     thread::sleep(Duration::from_secs(SECONDS));
-    networks.refresh(true);
-    let bytes = networks
-        .iter()
-        .filter(|(name, _)| !is_virtual_interface(&name.to_string_lossy()))
-        .map(|(_, data)| data.received() + data.transmitted())
-        .sum();
+    let bytes = counter_delta(before, total());
     let mbit = mbit_per_s(bytes, SECONDS as f64);
     (mbit > BUSY_MBIT_PER_S).then_some(mbit)
 }

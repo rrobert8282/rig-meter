@@ -1,5 +1,6 @@
 //! The collector thread reads the machine once a second and sends each batch to the UI and the writer.
 
+pub mod adapters;
 pub mod agents;
 pub mod background;
 pub mod disk_io;
@@ -11,6 +12,7 @@ mod pdh;
 pub mod ping;
 pub mod plug;
 pub mod power;
+pub mod process_list;
 pub mod processes;
 pub mod speedtest;
 pub mod system;
@@ -101,7 +103,7 @@ fn run(
     lhm_url: &str,
     baseline_watts: f64,
 ) {
-    let mut system = system::SystemCollector::new().ok();
+    let mut system = system::SystemCollector::default();
     let mut disk_io = disk_io::DiskIo::new();
     let mut processes = processes::Processes::new();
     let gpu = gpu::Gpu::new();
@@ -116,9 +118,7 @@ fn run(
         sleep_until_next_second();
         let ts = unix_now();
         let mut batch = Vec::with_capacity(64);
-        if let Some(system) = system.as_mut() {
-            system.poll(ts, &mut batch);
-        }
+        system.poll(ts, &mut batch);
         if let Some(disk_io) = disk_io.as_mut() {
             disk_io.poll(ts, &mut batch);
         }

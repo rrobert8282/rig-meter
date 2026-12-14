@@ -8,9 +8,9 @@ use rig_core::chart;
 use rig_core::collectors::power::DAY;
 use rig_core::collectors::processes::{TOP, largest, process_label};
 use rig_core::db::models::ProcessRow;
-use rig_core::db::samples::{self, Resolution};
-use rig_core::db::{self, processes};
+use rig_core::db::processes;
 use rig_core::format;
+use rig_core::history::{self, Range};
 use rig_core::live::{Live, WINDOW};
 
 const MB: f64 = 1_048_576.0;
@@ -65,7 +65,7 @@ impl ProcessesPage {
             return;
         };
         let from = now - DAY;
-        match load_day(conn, from, now) {
+        match history::load(conn, "cpu.total.load", Range::Day, now) {
             Ok(day) => {
                 self.day = day;
                 self.day_from = from;
@@ -133,22 +133,12 @@ impl ProcessesPage {
         let note = match (&self.error, &self.picked) {
             (Some(error), _) => format!("Couldn't read process history: {error}"),
             (None, Some((_, rows))) if rows.is_empty() => {
-                "No snapshot that early: they're taken once a minute and kept for 7 days.".into()
+                "No snapshot that early: they're taken once a minute and kept for a day.".into()
             }
             _ => String::new(),
         };
         window.set_processes_note(note.into());
     }
-}
-
-/// CPU load from minute rollups, averaged into the chart's slots.
-fn load_day(conn: &mut SqliteConnection, from: i64, to: i64) -> Result<Vec<f64>, db::Error> {
-    let minutes: Vec<(i64, f64)> =
-        samples::rollups(conn, Resolution::Minute, "cpu.total.load", from, to)?
-            .into_iter()
-            .map(|rollup| (rollup.ts, rollup.avg))
-            .collect();
-    Ok(chart::resample(&minutes, from, to, WINDOW))
 }
 
 fn local_time(ts: i64) -> String {

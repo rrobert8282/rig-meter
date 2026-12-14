@@ -1,8 +1,9 @@
-//! The writer thread owns the only write connection. It averages incoming 1-second samples into 5-second rows,
-//! inserts each finished bucket in one transaction, and runs maintenance once a minute.
+//! The writer thread owns the only write connection. It averages incoming 1-second samples into one-minute
+//! rows, inserts each finished minute in one transaction, and runs maintenance once an hour.
 
 use super::models::{Event, ProcessRow, SpeedTest, UsageRecord};
 use super::{events, maintenance, network, processes, samples, usage};
+use crate::gpu_energy::GpuPower;
 use crate::sample::{Sample, unix_now};
 use diesel::SqliteConnection;
 use std::collections::HashMap;
@@ -10,9 +11,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-/// Raw rows are averages over this many seconds.
-pub const BUCKET_SECONDS: i64 = 5;
-const MAINTENANCE_SECONDS: i64 = 60;
+/// Stored rows are averages over this many seconds.
+pub const BUCKET_SECONDS: i64 = 60;
+const MAINTENANCE_SECONDS: i64 = 3600;
 
 pub enum Message {
     Samples(Vec<Sample>),
@@ -34,7 +35,7 @@ pub enum Message {
     Stop,
 }
 
-/// Averages samples into fixed 5-second buckets, stamped with the bucket's start.
+/// Averages samples into fixed buckets, stamped with the bucket's start.
 #[derive(Default)]
 pub struct Averager {
     bucket: i64,
@@ -83,6 +84,7 @@ pub fn spawn(conn: SqliteConnection, messages: Receiver<Message>) -> JoinHandle<
 fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
     let mut ids = samples::MetricIds::default();
     let mut averager = Averager::default();
+    let mut gpu_power = GpuPower::default();
     let mut pending = Vec::new();
     let mut last_maintenance = 0;
 
@@ -90,7 +92,12 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
         let disconnected = match messages.recv_timeout(Duration::from_secs(1)) {
             Ok(Message::Samples(batch)) => {
                 for sample in batch {
-                    pending.extend(averager.add(sample));
+                    if sample.key == "gpu.power" {
+                        gpu_power.add(sample.ts, sample.value);
+                    }
+                    if samples::is_stored(&sample.key) {
+                        pending.extend(averager.add(sample));
+                    }
                 }
                 false
             }
@@ -99,7 +106,9 @@ fn run(mut conn: SqliteConnection, messages: Receiver<Message>) {
                 failed_calls,
                 offsets,
             }) => {
-                if let Err(err) = usage::store(&mut conn, &records, &failed_calls, &offsets) {
+                let stored = usage::store(&mut conn, &records, &failed_calls, &offsets)
+                    .and_then(|()| usage::store_energy(&mut conn, &records, &gpu_power));
+                if let Err(err) = stored {
                     eprintln!("writing usage failed: {err}");
                 }
                 false

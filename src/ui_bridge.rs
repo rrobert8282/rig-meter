@@ -216,6 +216,7 @@ pub fn start(
 
     let timer = Timer::default();
     let window = window.as_weak();
+    let mut was_minimized = false;
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         let mut guard = state.borrow_mut();
         let state = &mut *guard;
@@ -229,38 +230,54 @@ pub fn start(
             return;
         };
         if received {
-            check_alerts(&window, state);
+            check_alerts(state);
+        }
+        // Nobody sees the page while it's minimised, and it must not show old values once it's back.
+        if window.window().is_minimized() {
+            was_minimized = true;
+            return;
+        }
+        let restored = std::mem::take(&mut was_minimized);
+        if received || restored {
+            show_status(&window, state);
         }
         let due = if DATABASE_PAGES.contains(&window.get_current_page()) {
             state.ticks.is_multiple_of(DATABASE_EVERY_TICKS)
         } else {
             received
         };
-        if due {
+        if due || restored {
             show(&window, state);
         }
     });
     timer
 }
 
-/// Checks the thresholds against the newest readings, stores what changed and shows the active alerts.
-fn check_alerts(window: &AppWindow, state: &mut State) {
+/// Checks the thresholds against the newest readings, and stores and notifies what changed.
+fn check_alerts(state: &mut State) {
     let now = state.live.now();
     let last_test = state.pages.network.last_test().cloned();
     let hardware = read(&state.hardware);
     let breaches = alerts::breaches(&state.live, &hardware, &state.config, last_test.as_ref());
     let hold = i64::from(state.config.alerts.hold_seconds);
     let changes = state.alerts.update(now, breaches, hold);
-    let active = state.alerts.active();
-    if !changes.is_empty() {
-        notify(state, &changes, active.is_empty());
-        let events = changes.iter().map(|change| alerts::event(change, now));
-        let _ = state.events.send(Message::Events {
-            events: events.collect(),
-            offsets: Vec::new(),
-        });
+    if changes.is_empty() {
+        return;
     }
-    let active = active
+    let all_clear = state.alerts.active().is_empty();
+    notify(state, &changes, all_clear);
+    let events = changes.iter().map(|change| alerts::event(change, now));
+    let _ = state.events.send(Message::Events {
+        events: events.collect(),
+        offsets: Vec::new(),
+    });
+}
+
+/// The active alerts and the time of the newest readings, which every page shows.
+fn show_status(window: &AppWindow, state: &State) {
+    let active = state
+        .alerts
+        .active()
         .into_iter()
         .map(|breach| Alert {
             message: breach.message.into(),
@@ -270,7 +287,7 @@ fn check_alerts(window: &AppWindow, state: &mut State) {
     set_list(window.get_alerts(), active, |model| {
         window.set_alerts(model)
     });
-    let updated = chrono::DateTime::from_timestamp(now, 0)
+    let updated = chrono::DateTime::from_timestamp(state.live.now(), 0)
         .map(|time| {
             format!(
                 "Updated {}",

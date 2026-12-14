@@ -1,7 +1,8 @@
-//! Writing and reading metric samples.
+//! Writing and reading metric samples: one-minute averages of the metrics some page has a history for.
 
-use super::models::{NewSample, Rollup};
-use super::schema::{metrics, samples, samples_1h, samples_1m};
+use super::models::NewSample;
+use super::schema::{metrics, samples};
+use crate::collectors::system::is_virtual_interface;
 use crate::sample::Sample;
 use diesel::prelude::*;
 use std::collections::HashMap;
@@ -9,10 +10,30 @@ use std::collections::HashMap;
 /// SQLite allows 32,766 bound values per statement; a sample row binds 3.
 const ROWS_PER_STATEMENT: usize = 10_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Resolution {
-    Minute,
-    Hour,
+/// Every other metric is only shown live.
+const STORED: [&str; 11] = [
+    "cpu.package.power",
+    "cpu.package.temp",
+    "cpu.throttling",
+    "cpu.total.load",
+    "disk.total.active",
+    "disk.total.read",
+    "disk.total.write",
+    "gpu.load",
+    "gpu.power",
+    "gpu.temp",
+    "memory.used",
+];
+
+pub fn is_stored(key: &str) -> bool {
+    let (group, rest) = key.split_once('.').unwrap_or((key, ""));
+    match group {
+        // A virtual adapter's traffic also crosses a physical one.
+        "net" => !is_virtual_interface(rest),
+        "ping" => !rest.ends_with(".jitter"),
+        "power" | "wsl_disk" => true,
+        _ => STORED.contains(&key),
+    }
 }
 
 /// Caches metric ids so each key costs one lookup per run, not one per sample.
@@ -66,7 +87,7 @@ pub fn insert(
     result
 }
 
-/// Raw samples of `key` with `from <= ts < to`, oldest first.
+/// Samples of `key` with `from <= ts < to`, oldest first.
 pub fn series(
     conn: &mut SqliteConnection,
     key: &str,
@@ -80,40 +101,4 @@ pub fn series(
         .order(samples::ts)
         .select((samples::ts, samples::value))
         .load(conn)
-}
-
-/// Rollups of `key` with `from <= ts < to`, oldest first.
-pub fn rollups(
-    conn: &mut SqliteConnection,
-    resolution: Resolution,
-    key: &str,
-    from: i64,
-    to: i64,
-) -> QueryResult<Vec<Rollup>> {
-    match resolution {
-        Resolution::Minute => samples_1m::table
-            .inner_join(metrics::table)
-            .filter(metrics::key.eq(key))
-            .filter(samples_1m::ts.ge(from).and(samples_1m::ts.lt(to)))
-            .order(samples_1m::ts)
-            .select((
-                samples_1m::ts,
-                samples_1m::min,
-                samples_1m::avg,
-                samples_1m::max,
-            ))
-            .load(conn),
-        Resolution::Hour => samples_1h::table
-            .inner_join(metrics::table)
-            .filter(metrics::key.eq(key))
-            .filter(samples_1h::ts.ge(from).and(samples_1h::ts.lt(to)))
-            .order(samples_1h::ts)
-            .select((
-                samples_1h::ts,
-                samples_1h::min,
-                samples_1h::avg,
-                samples_1h::max,
-            ))
-            .load(conn),
-    }
 }

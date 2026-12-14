@@ -1,12 +1,13 @@
 //! Storing agent token usage and the queries behind the Agents page.
 
 use super::models::UsageRecord;
-use super::schema::{source_offsets, tool_calls, usage_records};
+use super::schema::{run_energy, source_offsets, tool_calls, usage_records};
 use crate::config::Prices;
+use crate::gpu_energy::GpuPower;
 use crate::usage::{
     self, CLAUDE, DayRow, Grouping, OPENCODE, QWEN, SUBAGENT, Sums, TableRow, Totals, Worker,
 };
-use diesel::dsl::sql;
+use diesel::dsl::{max, sql};
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Double, Nullable, Text};
 use diesel::upsert::excluded;
@@ -102,6 +103,37 @@ fn store_tool_calls(conn: &mut SqliteConnection, record: &UsageRecord) -> QueryR
                 tool_calls::record_id.eq(record_id),
                 tool_calls::failed.eq(false),
             ))
+            .execute(conn)?;
+    }
+    Ok(())
+}
+
+/// The energy of the local runs among `records`. Runs queue for the one GPU and their logged time includes the wait,
+/// so a run starts no earlier than the previous one ended.
+pub fn store_energy(
+    conn: &mut SqliteConnection,
+    records: &[UsageRecord],
+    gpu_power: &GpuPower,
+) -> QueryResult<()> {
+    for run in records.iter().filter(|record| record.seconds > 0) {
+        let previous_end: Option<i64> = usage_records::table
+            .filter(
+                usage_records::seconds
+                    .gt(0)
+                    .and(usage_records::ts.lt(run.ts)),
+            )
+            .select(max(usage_records::ts))
+            .first(conn)?;
+        let started = (run.ts - run.seconds).max(previous_end.unwrap_or(0));
+        let Some(gpu_wh) = gpu_power.watt_hours(started, run.ts) else {
+            continue;
+        };
+        usage_records::table
+            .filter(usage_records::dedupe_key.eq(&run.dedupe_key))
+            .select((usage_records::id, gpu_wh.into_sql::<Double>()))
+            .insert_into(run_energy::table)
+            .into_columns((run_energy::record_id, run_energy::gpu_wh))
+            .on_conflict_do_nothing()
             .execute(conn)?;
     }
     Ok(())

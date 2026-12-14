@@ -22,30 +22,30 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 
 | Area | Metric | Unit | Source | Sampled |
 |---|---|---|---|---|
-| CPU | Total and per-core load | % | `sysinfo` | 1 s |
-| CPU | Clock speed of the fastest core (`sysinfo` only reports the base clock on Windows) | MHz | LHM | 1 s |
+| CPU | Total and per-core load | % | Windows API | 1 s |
+| CPU | Clock speed of the fastest core (Windows only reports the base clock) | MHz | LHM | 1 s |
 | CPU | Package temperature | °C | LHM | 1 s |
 | CPU | Package power | W | LHM | 1 s |
 | CPU | Thermal throttling (Tctl within 2 °C of the 95 °C limit; AMD has no throttle sensor) | flag | LHM | 1 s |
 | GPU | Load, VRAM used / total | %, MB | NVML (NVIDIA) or LHM | 1 s |
 | GPU | Temperature, power, core clock, fan | °C, W, MHz, % | NVML or LHM | 1 s |
 | GPU | Memory clock, power limit, what holds the clock back (power or heat) | MHz, W | NVML | 1 s |
-| Memory | Used, available, committed, pagefile | MB | `sysinfo`, `GetPerformanceInfo` | 1 s |
-| Memory | WSL (`VmmemWSL`, a protected process: read through its performance counter) | MB | Windows PDH counters | 5 s |
-| Storage | Free space per drive | GB, % | `sysinfo` | 60 s |
+| Memory | Used, available, committed, pagefile | MB | Windows API | 1 s |
+| Memory | WSL (`VmmemWSL`, a protected process that can't be opened, but is in Windows' process list) | MB | Windows API | 5 s |
+| Storage | Free space per drive | GB, % | Windows API | 60 s |
 | Storage | Read / write throughput, active time | MB/s, % | Windows PDH counters | 1 s |
 | Storage | NVMe life left, spare blocks, data written, temperature against the drive's own limit | %, TB, °C | LHM | 1 s |
 | Storage | Size of each WSL distro's `.vhdx` and its growth | GB | file size, found through the registry | 60 s |
 | Network | Wi-Fi network, signal, channel, link speed | %, Mbit/s | Windows WLAN API | 5 s |
-| Network | Download / upload throughput per interface | Mbit/s | `sysinfo` | 1 s |
+| Network | Download / upload throughput per interface | Mbit/s | Windows API | 1 s |
 | Network | Data used per day / month | GB | sum of the above | — |
 | Network | Latency to gateway and to internet host, jitter, packet loss | ms, % | ICMP ping | 5 s |
 | Network | Speed test: download, upload, loaded latency | Mbit/s, ms | Cloudflare speed endpoints | every 2 h + on demand |
 | Power | System power: a smart plug, or CPU W + GPU W + baseline as an estimate | W | plug, LHM, NVML, config | 1 s (plug 5 s) |
 | Power | Energy and cost per day / month | kWh, currency | integrated from the above | — |
 | Thermals | Every temperature sensor, every fan | °C, RPM | LHM | 1 s |
-| System | Uptime, process count | | `sysinfo` | 60 s |
-| System | Top 10 processes by CPU and by memory, grouped by name | %, MB | Windows PDH counters | 5 s, stored every 60 s |
+| System | Uptime, process count | | Windows API | 60 s, 5 s |
+| System | Top 10 processes by CPU and by memory, grouped by name | %, MB | Windows API | 5 s, stored every 60 s |
 | Events | Hardware errors, unexpected shutdowns, sleep and wake, app crashes and hangs | | Windows event log | 60 s |
 | Agents | Claude Code, Qwen and opencode token usage | tokens | log files (including opencode's sandboxed runs), opencode's database ([Agents](#agents-token-meter)) | 5 s |
 
@@ -55,10 +55,6 @@ Tier 1 is the first version; tier 2 comes later. "LHM" means the value comes fro
 - Public IP changes.
 
 ## Data sources
-
-### `sysinfo`
-
-CPU load and clocks, memory, disks, network byte counters and processes. No admin rights needed.
 
 ### NVML (NVIDIA GPUs)
 
@@ -104,6 +100,11 @@ keeps working.
 
 ### Windows APIs (`windows-sys` crate)
 
+- **`NtQuerySystemInformation`** for CPU time per core, and for all processes with their CPU time and memory in one
+  call. Performance counters give the same numbers for processes, but cost 2.5 times as much.
+- **`GetIfTable2`** for the network adapters' byte counters. A filter driver's copies of an adapter are left out.
+- **`GetPerformanceInfo`, `EnumPageFilesW`** for memory, commit charge and page files; **`GetDiskFreeSpaceExW`** for
+  local drives.
 - **PDH counters** for disk throughput and active time (`\PhysicalDisk(*)\...`).
 - **`IcmpSendEcho`** for ping, which works without admin rights (raw sockets would need them; confirmed in phase 0).
   Its round-trip time has 1 ms resolution, so a LAN ping reads 0 ms: time the call with `Instant` instead.
@@ -150,8 +151,7 @@ result; "Run now" on the Network page always runs.
 - Results, failures included (with their error), go to `speed_tests`. After a restart the schedule continues from the
   last stored test, and never runs one in the first minute.
 
-Data used per day is the throughput samples summed per local day (today from 5-second rows, earlier days from
-1-minute rollups). Virtual adapters (`vEthernet …`, loopback) are left out: their traffic also crosses a physical
+Data used per day is the stored throughput summed per local day. Virtual adapters (`vEthernet …`, loopback) are left out: their traffic also crosses a physical
 one.
 
 ### Power estimate
@@ -165,8 +165,7 @@ there's no estimate; a missing GPU value counts as 0 W.
 thread reads it every 5 seconds and its watts become `power.system`, labelled "measured". While it doesn't answer, the
 estimate takes over. Only plug in the PC, or the rest counts too. Tested against sample replies, not a real plug yet.
 
-Energy is the sum of stored rows times the time each stands for: today from 5-second raw rows, earlier days from
-1-minute rollups. A sleeping or closed PC writes no rows, so gaps count nothing. Days are local days. Cost is energy ×
+Energy is the sum of the stored minutes. A sleeping or closed PC writes no rows, so gaps count nothing. Days are local days. Cost is energy ×
 `price_per_kwh`, shown only when a price is set.
 
 ### Agents (token meter)
@@ -222,8 +221,9 @@ and 7 days are shown because Claude's plans limit usage over those windows; the 
 tokens Qwen handled minus what Claude read of her answer. It ignores the instructions Claude wrote and the diffs Claude
 reviewed, so it is an upper bound; the UI labels it that way.
 
-**Energy of a run:** the GPU's average power (the stored 5-second rows) over the last `seconds` before `ts`, kept in
-`run_energy` because the raw rows last 2 days. Calls queue for the one GPU and `seconds` includes the wait, so a run
+**Energy of a run:** the GPU's average power over the last `seconds` before `ts`, stored in `run_energy`. The writer
+keeps the last hour of GPU power in memory for this (`gpu_energy.rs`), so only runs that end while the app is open are
+measured. Calls queue for the one GPU and `seconds` includes the wait, so a run
 starts no earlier than the previous one ended. It's the whole card's draw, idle included, and the page says so. A run
 with samples for less than half of it, or older lines without `seconds`, stays unmeasured.
 
@@ -280,7 +280,9 @@ pixel-exact. Slint's royalty-free license covers a personal desktop app.
 | `renderer-femtovg` (OpenGL) | 0.49 % | 139 MB | 112 MB |
 
 Slint only redraws what changed, so the CPU renderer costs less than keeping an OpenGL context alive. With phase 2's
-live pages (every collector running, charts redrawn each second) the app uses about 0.6 % of one core and 34 MB.
+live pages (every collector running, charts redrawn each second) the app uses about 1 % of one core and 40 MB,
+or 0.6 % while minimised: pages aren't drawn then, but collecting, storing and alerts go on. NVIDIA's library is half of
+the memory. `PLAN.md`, phase 6, lists what each number is made of and which cuts were tried.
 
 **Title bar:** dark theme at window creation, then caption, text and border colours painted from the `Theme` once
 the window exists and again whenever the look changes, because Windows' "accent colour on title bars" setting
@@ -303,7 +305,7 @@ shows the time range (Live · 24 h · 7 d · 30 d), active alerts and the last u
 
 **The time range** applies to the charts of Overview, CPU & GPU, Memory & Storage, Network and Power, and shows only
 there (Thermals keeps its live min / max, Processes its 24-hour chart, Agents its own ranges). Live is the last 10
-minutes from memory, a point a second. The others are minute rollups averaged into the same 600 slots, so a slot is
+minutes from memory, a point a second. The others are the stored minutes averaged into the same 600 slots, so a slot is
 2.4 minutes at 24 h and 72 minutes at 30 d; a slot with no data (the PC was off) is a gap in the line, not a 0.
 They reload once a new slot has passed. Values printed as text (tiles, facts) and alerts are always live.
 
@@ -381,9 +383,7 @@ when inserts are batched. Diesel is the Rust equivalent of a Prisma or Sequelize
 
 ```
 metrics        id, key ("cpu.package.temp")                labels and units live in code
-samples        metric_id, ts, value                       raw, 5 s averages      PK (metric_id, ts), WITHOUT ROWID
-samples_1m     metric_id, ts, min, avg, max               1-minute rollups       PK (metric_id, ts), WITHOUT ROWID
-samples_1h     metric_id, ts, min, avg, max               1-hour rollups         PK (metric_id, ts), WITHOUT ROWID
+samples        metric_id, ts, value                       1-minute averages      PK (metric_id, ts), WITHOUT ROWID
 speed_tests    id, ts, down_mbps, up_mbps, idle_ms, loaded_ms, server, error
 process_snaps  ts, name, count, cpu_pct, mem_mb           top processes per minute PK (ts, name), WITHOUT ROWID
 events         id, ts, kind (alert, alert_cleared, shutdown, app_crash, …), subject, message      index on ts
@@ -400,25 +400,21 @@ needs no migration: it gets a new `metrics` row the first time it's seen.
 
 ### Retention and size
 
-| Table | Kept | Approx. size |
+| Table | Kept | Size |
 |---|---|---|
-| `samples` (5 s) | 48 hours | ~60 metrics × 34,560 rows ≈ 2 M rows, ~52 MB (measured: 26 MB a day) |
-| `samples_1m` | 90 days | ~8 M rows, ~300 MB |
-| `samples_1h` | forever | ~0.5 M rows a year |
-| `process_snaps` | 7 days | at most 20 rows a minute, ~200 k rows |
+| `samples` | 32 days | 21 bytes a row; 18 metrics × 46,080 minutes ≈ 17 MB |
+| `process_snaps` | 25 hours | at most 20 rows a minute |
 | everything else | forever | small |
 
-A rollup job runs every minute in the writer thread: it aggregates finished minutes and hours, then deletes expired
-rows in small batches. Live charts read memory; 24 h, 7 d and 30 d read `samples_1m` (measured: 8 charts of 30 days,
-43 k rows each, load in 90 ms in a release build). `samples_1h` is for anything longer.
+Only what a page reads back is stored (`STORED` in `db/samples.rs`): the other metrics are live only. 32 days is what
+the longest chart needs, and a day more. Once an hour the writer deletes expired rows. Live charts read memory.
 
 ### Pragmas
 
 `journal_mode=WAL`, `synchronous=NORMAL`, `auto_vacuum=INCREMENTAL` (with `incremental_vacuum` after each cleanup),
-`busy_timeout=5000`. Inserts go in one transaction every 5 seconds.
+`busy_timeout=5000`. Samples go in once a minute, in one transaction: about 3 KB/s written in all.
 
-Measured (release build, phase 1): a full day of raw samples, 1 M rows, writes in about 6 s and one metric's day reads
-back in 2 ms. Real use writes 60 rows every 5 seconds.
+Measured with 32 days of rows: one metric's 30-day chart reads in 15 ms.
 
 ### Changing the schema
 
@@ -463,7 +459,7 @@ core/
     thermals.rs        the Thermals page's rows: grouped sensors with min / max
     usage.rs           token sums, ranges, per-day bars, table sorting
     live.rs            in-memory ring buffers (last 10 min at 1 s) for live charts
-    history.rs         the top bar's range and the chart values for it: live, or minute rollups in 600 slots
+    history.rs         the top bar's range and the chart values for it: live, or stored minutes in 600 slots
     chart.rs           SVG path strings for charts, broken at gaps
     format.rs          numbers as the UI shows them
     status.rs          ok / warning / critical levels
@@ -471,13 +467,16 @@ core/
     wide.rs            UTF-16 strings for Windows calls
     config.rs          config.toml
     energy.rs          energy per day and month, read once a minute
+    gpu_energy.rs      the GPU energy of a local model run, from the last hour's power
     network_history.rs speed tests and data used per day, read for the Network page
     collectors/
       mod.rs           the collector thread and its schedule
-      system.rs        sysinfo: CPU, memory, drives, network counters; commit charge
+      system.rs        CPU, memory, drives, network throughput, uptime
+      adapters.rs      network adapters and their byte counters
       pdh.rs           Windows performance counter queries
       disk_io.rs       disk throughput and active time (PDH)
-      processes.rs     process count, WSL memory, CPU and memory per process name (PDH)
+      process_list.rs  every running process, from one Windows call
+      processes.rs     process count, WSL memory, CPU and memory per process name
       agents/          the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
       gpu.rs           NVML (NVIDIA)
       lhm.rs           LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
@@ -493,18 +492,20 @@ core/
       mod.rs           open, pragmas, embedded migrations
       schema.rs        generated by `diesel print-schema`
       models.rs        Queryable / Insertable structs
-      samples.rs       write and read samples and rollups
+      samples.rs       which metrics are stored; write and read them
       usage.rs         store usage records and offsets; the Agents page queries
       events.rs        alerts and Windows events
       network.rs       speed test history; traffic sums per day
       processes.rs     process snapshots
-      maintenance.rs   rollups, retention and the energy of local runs
+      maintenance.rs   retention
       weekly.rs        one week in a few numbers, for the Timeline
-      writer.rs        the writer thread and the 5-second averager
+      writer.rs        the writer thread and the 1-minute averager
   migrations/          Diesel migrations
   tests/
     all/               the tests, one program: a file per area, listed in main.rs
     fixtures/          sample input
+vendor/
+  icu_segmenter_data/  a dependency of Slint without its 3 MB of dictionaries: see its src/lib.rs
 tools/
   install.sh           build, back up the data, update the desktop .exe
   make_icon.py         draws ui/icon.png and ui/icon.ico
@@ -522,7 +523,7 @@ No async runtime: `std::thread` and `std::sync::mpsc` are enough.
 - **Background thread:** the sources too slow for the collector: Wi-Fi every 5 seconds, the Windows event log and
   WSL disk sizes once a minute.
 - **Agents thread:** polls the log files every 5 seconds.
-- **Writer thread:** owns the only write connection; batches inserts, runs rollups and retention.
+- **Writer thread:** owns the only write connection; writes once a minute, deletes expired rows once an hour.
 - **UI thread:** a `slint::Timer` every second drains the latest snapshot and updates the models. History queries
   use their own read-only connection (WAL allows reads during writes).
 
@@ -557,9 +558,8 @@ pub struct UsageRecord {
 | Crate | Why |
 |---|---|
 | `slint` (+ `slint-build`) | UI; only `backend-winit` and `renderer-software` features |
-| `sysinfo` | CPU, memory, disks, network, processes |
 | `nvml-wrapper` | NVIDIA GPU, including power |
-| `windows-sys` | PDH counters, the event log, Wi-Fi, notifications, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
+| `windows-sys` | CPU, memory, drives, network, processes, PDH counters, the event log, Wi-Fi, notifications, `IcmpSendEcho`, `GetBestRoute`: raw bindings, lighter than `windows` |
 | `ureq` (`native-tls-no-default`) | blocking HTTP: LHM JSON and the speed test, TLS through Windows' schannel |
 | `diesel` (`sqlite`), `diesel_migrations`, `libsqlite3-sys` (`bundled`) | typed database access and migrations |
 | `serde`, `serde_json` | log lines and LHM JSON, with `#[serde(default)]`, ignoring unknown fields |
@@ -668,11 +668,11 @@ the crate.
   speed tests stored, newest first, the last one's time.
 - `collectors/power.rs`, `energy.rs`: the estimate, energy across gaps (a sleeping PC must not count the gap),
   local days, cost; energy for today, the month and 30 days from an in-memory database.
-- `collectors/processes.rs`, `db/processes.rs`: instances grouped by name and CPU time made a
-  share of all cores; the top lists; the snapshot at or before a moment, and its retention.
+- `collectors/processes.rs`, `db/processes.rs`: processes grouped by name and CPU time made a
+  share of all cores, new and reused ids; the top lists; the snapshot at or before a moment, and its retention.
 - `thermals.rs`: grouping, min / max over the live window, two balanced columns.
 - `collectors/system.rs`: network byte counter resets (a counter that went down means a reboot or adapter reset).
-- `db/`: migrations run on an empty in-memory DB; rollups give the right min / avg / max; retention deletes only
+- `db/`: migrations run on an empty in-memory DB; minute averages; retention deletes only
   expired rows; usage dedupe keeps the largest counts, offsets persist, totals per range and project, per-day and
   session grouping.
 - `usage.rs`: ranges, tokens saved, ok %, per-day bar fractions, table sorting, cost per model.
@@ -685,7 +685,7 @@ the crate.
 - `startup.rs`: on, off, another copy's entry, switched off in Task Manager, all under a throwaway registry key.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.
-- `history.rs`: pill order, a day of minute rollups into slots with the gaps left empty, Live reading memory.
+- `history.rs`: pill order, a day of minutes into slots with the gaps left empty, Live reading memory.
 - Smart plug replies (Shelly, Tasmota, broken) and the weekly numbers (`plug_and_week_test.rs`).
 - Collectors: smoke tests against the real Windows APIs (they run on Windows through WSL interop).
 - The UI itself isn't unit-tested; keep logic out of `ui_bridge.rs` and the `.slint` files so it doesn't need to be.

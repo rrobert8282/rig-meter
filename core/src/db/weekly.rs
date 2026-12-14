@@ -26,14 +26,14 @@ pub fn load(conn: &mut SqliteConnection, internet: Option<&str>, to: i64) -> Que
     let from = to - WEEK;
     let mut minutes = |aggregate: &str, key: &str| over_minutes(conn, aggregate, key, from, to);
     let packet_loss = match internet {
-        Some(target) => minutes("AVG(avg)", &format!("ping.{target}.loss"))?,
+        Some(target) => minutes("AVG(value)", &format!("ping.{target}.loss"))?,
         None => None,
     };
     let mut week = Week {
         // Watts for a minute each.
-        kwh: minutes("SUM(avg) / 60000.0", "power.system")?,
-        cpu_temp: minutes("MAX(avg)", "cpu.package.temp")?,
-        gpu_temp: minutes("MAX(avg)", "gpu.temp")?,
+        kwh: minutes("SUM(value) / 60000.0", "power.system")?,
+        cpu_temp: minutes("MAX(value)", "cpu.package.temp")?,
+        gpu_temp: minutes("MAX(value)", "gpu.temp")?,
         packet_loss,
         download: median_download(conn, from, to)?,
         ..Default::default()
@@ -55,7 +55,7 @@ fn over_minutes(
         value: Option<f64>,
     }
     let row: Row = diesel::sql_query(format!(
-        "SELECT {aggregate} AS value FROM samples_1m
+        "SELECT {aggregate} AS value FROM samples
          WHERE metric_id = (SELECT id FROM metrics WHERE key = ?1) AND ts >= ?2 AND ts < ?3"
     ))
     .bind::<Text, _>(key)

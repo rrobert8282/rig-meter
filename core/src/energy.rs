@@ -1,7 +1,7 @@
 //! Energy used per day and month, read from the database for the Power page.
 
 use crate::collectors::power::{self, DAY};
-use crate::db::samples::{self, Resolution};
+use crate::db::samples;
 use crate::db::{self, writer::BUCKET_SECONDS};
 use chrono::{Datelike, Local};
 use diesel::SqliteConnection;
@@ -19,7 +19,6 @@ pub struct Energy {
     pub days: Vec<(i64, f64)>,
 }
 
-/// Today comes from raw rows (exact, and current to the last 5 seconds); earlier days from minute rollups.
 /// `today` and `month_first_day` are local day numbers: `(ts + utc_offset) / DAY`.
 pub fn load_energy(
     conn: &mut SqliteConnection,
@@ -29,22 +28,12 @@ pub fn load_energy(
 ) -> Result<Energy, db::Error> {
     let today = (now + utc_offset).div_euclid(DAY);
     let first_day = today - CHART_DAYS + 1;
-    let today_start = today * DAY - utc_offset;
     let from = first_day.min(month_first_day) * DAY - utc_offset;
-
-    let minutes: Vec<(i64, f64)> =
-        samples::rollups(conn, Resolution::Minute, "power.system", from, today_start)?
-            .into_iter()
-            .map(|rollup| (rollup.ts, rollup.avg))
-            .collect();
-    let raw = samples::series(conn, "power.system", today_start, now + 1)?;
-
-    let mut per_day = power::kwh_per_day(&minutes, 60.0, utc_offset);
-    let today_kwh = power::kwh(&raw, BUCKET_SECONDS as f64);
-    per_day.insert(today, today_kwh);
+    let minutes = samples::series(conn, "power.system", from, now + 1)?;
+    let per_day = power::kwh_per_day(&minutes, BUCKET_SECONDS as f64, utc_offset);
 
     Ok(Energy {
-        today_kwh,
+        today_kwh: per_day.get(&today).copied().unwrap_or(0.0),
         month_kwh: per_day.range(month_first_day..).map(|(_, kwh)| kwh).sum(),
         days: (first_day..=today)
             .map(|day| (day, per_day.get(&day).copied().unwrap_or(0.0)))

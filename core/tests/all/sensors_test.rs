@@ -1,6 +1,6 @@
 use rig_core::collectors::lhm::{Node, Reading, flatten, map, parse_value};
-use rig_core::collectors::power::{DAY, add_system, cost, estimate, kwh, kwh_per_day};
-use rig_core::db::{self, maintenance, samples::MetricIds};
+use rig_core::collectors::power::{DAY, add_system, cost, estimate, kwh_per_day};
+use rig_core::db::{self, samples::MetricIds};
 use rig_core::energy::{CHART_DAYS, EnergyHistory, load_energy};
 use rig_core::live::Live;
 use rig_core::sample::Sample;
@@ -226,20 +226,6 @@ fn test_power_estimate() {
 }
 
 #[test]
-fn test_kwh_skips_gaps() {
-    // 100 W for an hour of 5-second rows is 0.1 kWh.
-    let hour: Vec<(i64, f64)> = (0..720).map(|i| (i * 5, 100.0)).collect();
-    assert!((kwh(&hour, 5.0) - 0.1).abs() < 1e-9);
-    // The same rows with an 8-hour sleep in the middle: the gap adds nothing.
-    let with_gap: Vec<(i64, f64)> = hour
-        .iter()
-        .map(|&(ts, w)| (if ts >= 1800 { ts + 8 * 3600 } else { ts }, w))
-        .collect();
-    assert!((kwh(&with_gap, 5.0) - 0.1).abs() < 1e-9);
-    assert_eq!(kwh(&[], 5.0), 0.0);
-}
-
-#[test]
 fn test_kwh_per_day() {
     // UTC-8: local midnight is 08:00 UTC.
     let offset = -8 * 3600;
@@ -266,13 +252,12 @@ fn test_load_energy() {
     let offset = 0;
     let today = 20_000;
     let now = today * DAY + 3600;
-    // Yesterday: 10 minutes at 600 W (0.1 kWh), rolled up into minutes. Today: one hour at 120 W in raw rows.
-    let mut rows: Vec<Sample> = (0..120)
-        .map(|i| Sample::new("power.system", (today - 1) * DAY + i * 5, 600.0))
+    // Yesterday: 10 minutes at 600 W (0.1 kWh). Today: one hour at 120 W.
+    let mut rows: Vec<Sample> = (0..10)
+        .map(|i| Sample::new("power.system", (today - 1) * DAY + i * 60, 600.0))
         .collect();
-    rows.extend((0..720).map(|i| Sample::new("power.system", today * DAY + i * 5, 120.0)));
+    rows.extend((0..60).map(|i| Sample::new("power.system", today * DAY + i * 60, 120.0)));
     db::samples::insert(&mut conn, &mut MetricIds::default(), &rows).unwrap();
-    maintenance::run(&mut conn, now).unwrap();
 
     let energy = load_energy(&mut conn, now, offset, today - 1).unwrap();
     assert!((energy.today_kwh - 0.12).abs() < 1e-9);

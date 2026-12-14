@@ -29,14 +29,13 @@ fn test_mbit_per_s() {
 fn test_is_wsl() {
     assert!(is_wsl("VmmemWSL"));
     assert!(is_wsl("vmmem"));
-    assert!(is_wsl("vmmem#1"));
     assert!(!is_wsl("svchost"));
     assert!(!is_wsl(""));
 }
 
 #[test]
 fn test_system_collector_smoke() {
-    let mut collector = SystemCollector::new().unwrap();
+    let mut collector = SystemCollector::default();
     let mut first = Vec::new();
     collector.poll(1000, &mut first);
     std::thread::sleep(std::time::Duration::from_millis(1100));

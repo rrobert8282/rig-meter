@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod energy;
 pub mod format;
+pub mod gpu_energy;
 pub mod history;
 pub mod live;
 pub mod network_history;

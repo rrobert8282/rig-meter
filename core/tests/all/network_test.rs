@@ -5,7 +5,7 @@ use rig_core::collectors::system::is_virtual_interface;
 use rig_core::config::Config;
 use rig_core::db::models::SpeedTest;
 use rig_core::db::network::{TrafficSum, insert_speed_test, last_speed_test_ts, speed_tests};
-use rig_core::db::{self, maintenance, samples::MetricIds};
+use rig_core::db::{self, samples::MetricIds};
 use rig_core::network_history::{
     CHART_DAYS, NetworkHistory, internet_target, load_traffic, speed_test_text, target_label,
     traffic_per_day,
@@ -174,13 +174,12 @@ fn test_load_traffic() {
     let mut conn = db::open(":memory:").unwrap();
     let today = 20_000;
     let now = today * DAY + 3600;
-    // Yesterday: 10 minutes at 8 Mbit/s down, rolled up into minutes. Today: one hour at 1.6 Mbit/s up.
-    let mut rows: Vec<Sample> = (0..120)
-        .map(|i| Sample::new("net.Ethernet.down", (today - 1) * DAY + i * 5, 8.0))
+    // Yesterday: 10 minutes at 8 Mbit/s down. Today: one hour at 1.6 Mbit/s up.
+    let mut rows: Vec<Sample> = (0..10)
+        .map(|i| Sample::new("net.Ethernet.down", (today - 1) * DAY + i * 60, 8.0))
         .collect();
-    rows.extend((0..720).map(|i| Sample::new("net.Ethernet.up", today * DAY + i * 5, 1.6)));
+    rows.extend((0..60).map(|i| Sample::new("net.Ethernet.up", today * DAY + i * 60, 1.6)));
     db::samples::insert(&mut conn, &mut MetricIds::default(), &rows).unwrap();
-    maintenance::run(&mut conn, now).unwrap();
 
     let days = load_traffic(&mut conn, now, 0).unwrap();
     assert_eq!(days.len(), CHART_DAYS as usize);

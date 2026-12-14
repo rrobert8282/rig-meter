@@ -1,5 +1,5 @@
+use rig_core::db;
 use rig_core::db::samples::{self, MetricIds};
-use rig_core::db::{self, maintenance};
 use rig_core::history::{self, History, Range};
 use rig_core::live::{Live, WINDOW};
 use rig_core::sample::Sample;
@@ -28,7 +28,6 @@ fn test_day_loads_minutes_with_gaps() {
         .collect();
     batch.push(Sample::new("cpu.total.load", to - 60, 80.0));
     samples::insert(&mut conn, &mut MetricIds::default(), &batch).unwrap();
-    maintenance::run(&mut conn, to).unwrap();
 
     let values = history::load(&mut conn, "cpu.total.load", Range::Day, to).unwrap();
     assert_eq!(values.len(), WINDOW);

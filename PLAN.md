@@ -81,6 +81,47 @@ Already visible, to be tried first:
 - `min` and `max` of rollups, and the whole hourly table, need a reader or should go.
 - `opt-level`, unused crate features, and one SQLite connection per page (there are six).
 
+#### Result
+
+CPU is in million cycles a second (`QueryThreadCycleTime`; thread times move in 15.6 ms steps, too coarse here). At
+this PC's 3.7 GHz, 37 M is 1 % of one core.
+
+| What | Before | After | What's left is |
+|---|---|---|---|
+| Release `.exe` | 15.79 MB | 9.13 MB | an empty Slint window 4.46, HTTPS 0.34, SQLite and Diesel 1.06, the rest is this app and Slint's widgets |
+| Disk writes | 238 KB/s (20 GB a day) | 3 KB/s | one transaction a minute, log offsets, speed tests |
+| Database, 32 days | heading for 500 MB | 17 MB | 18 metrics × 1 row a minute × 21 bytes |
+| Collector thread | 26 M a second | 15.3 M a second | processes 4.3 (every 5 s), CPU/memory/network 4.3, LibreHardwareMonitor 3.4, GPU 1.9, disks 0.6 |
+| Drawing, minimised | 11.1 M a second | 0.5 M a second | checking alerts |
+| Drawing, Overview open | 3.5 ms a second | 3.8 ms a second | Slint repainting 62 % of the window (`examples/bench.rs`) |
+| Memory, private | 42 MB | 40 MB | NVIDIA's library 19, the window about 5, the rest collectors and SQLite |
+| Test build from clean | 611 MB, 24 s | 364 MB, 19 s | `windows-sys` 71, Diesel 38, `syn` 33, the tests |
+| Test program | 31.8 MB | 22.3 MB | Rust's own function names, for backtraces |
+| Crates under `rig-core` | 102 | 86 | |
+
+What was cut:
+
+- **Storage:** raw 5-second rows, hourly rows, `min` and `max`, and 74 of 92 stored metrics had no reader.
+- **`sysinfo`:** replaced by about 100 lines of direct Windows calls. Network adapters cost 3.5 M cycles instead of
+  8.8 M, processes 21 M instead of 53 M, and three more large crates went with it. It also fixed a wrong number: "page
+  file used" was an estimate (committed minus RAM: 8.4 GB) where Windows reports 1.1 GB. CPU load reads 0.7 points lower
+  than before on average.
+- **Word dictionaries** for six Asian scripts, 3 MB, which Slint brings for finding line ends: emptied in
+  `vendor/icu_segmenter_data`. Such text still draws and wraps, only not always between words.
+- **`opt-level = "s"`:** 3.6 MB smaller, and pages draw as fast as before.
+
+Tried or measured, and not taken:
+
+| Cut | Would save | Why not |
+|---|---|---|
+| `opt-level = "z"` | 1 MB | draws 60 % slower; `"z"` with `"s"` for the drawing crates is still 25 % slower |
+| SVG, JPEG and WebP decoders | at most 1 MB | Slint's own widgets embed SVGs and don't compile without them |
+| Values stored as whole thousandths | 4 MB of 17 | every query would have to scale them back |
+| Time before metric in the key | nothing | 17.6 MB and slower charts |
+| One SQLite connection instead of one per page | 0.1–0.2 MB each | pages would share state for 1 % of the memory |
+| File sizes from the folder listing for agent logs | part of 5.4 M cycles | Windows updates those late for open files |
+| Function names in the test program | 9 MB | backtraces would be unreadable |
+
 ## Left out
 
 - **Battery:** this PC has none.

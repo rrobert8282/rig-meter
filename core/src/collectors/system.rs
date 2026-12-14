@@ -1,140 +1,195 @@
-//! CPU, memory, drives and network through `sysinfo`, plus Windows' commit charge.
+//! CPU load, memory, network traffic, drive space and uptime, straight from Windows.
 
+use super::adapters::{self, Adapter};
 use crate::sample::Sample;
+use crate::wide::wide;
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::c_void;
+use std::ptr::null_mut;
 use std::time::Instant;
-use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
-use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+use windows_sys::Wdk::System::SystemInformation::{
+    NtQuerySystemInformation, SystemProcessorPerformanceInformation,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
+};
+use windows_sys::Win32::System::ProcessStatus::{
+    ENUM_PAGE_FILE_INFORMATION, EnumPageFilesW, GetPerformanceInfo, PERFORMANCE_INFORMATION,
+};
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::WindowsProgramming::{
+    DRIVE_FIXED, DRIVE_REMOVABLE, SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION as CoreTimes,
+};
+use windows_sys::core::BOOL;
 
 const MB: f64 = 1_048_576.0;
 const GB: f64 = 1_073_741_824.0;
 const DRIVES_EVERY: i64 = 60;
 
 pub struct SystemCollector {
-    system: System,
-    disks: Disks,
-    networks: Networks,
+    /// Times since start, per core, at the last poll.
+    cores: Vec<CoreTimes>,
     /// Last (received, transmitted) byte counters per interface.
-    counters: HashMap<OsString, (u64, u64)>,
+    counters: HashMap<String, (u64, u64)>,
     last_poll: Option<Instant>,
 }
 
-impl SystemCollector {
-    pub fn new() -> Result<Self, sysinfo::Error> {
-        let refresh = RefreshKind::nothing()
-            .with_cpu(CpuRefreshKind::nothing().with_usage())
-            .with_memory(MemoryRefreshKind::everything());
-        Ok(Self {
-            system: System::new_with_specifics(refresh)?,
-            disks: Disks::new_with_refreshed_list()?,
-            networks: Networks::new_with_refreshed_list()?,
+impl Default for SystemCollector {
+    fn default() -> Self {
+        Self {
+            cores: core_times(),
             counters: HashMap::new(),
             last_poll: None,
-        })
+        }
     }
+}
 
+impl SystemCollector {
     pub fn poll(&mut self, ts: i64, out: &mut Vec<Sample>) {
         let first = self.last_poll.is_none();
         self.cpu(ts, out);
-        self.memory(ts, out);
+        memory(ts, out);
         self.network(ts, out);
         if first || ts % DRIVES_EVERY == 0 {
-            self.drives(ts, out);
-            if let Ok(uptime) = System::uptime() {
-                out.push(Sample::new("system.uptime", ts, uptime as f64));
-            }
+            drives(ts, out);
+            let uptime = unsafe { GetTickCount64() } / 1000;
+            out.push(Sample::new("system.uptime", ts, uptime as f64));
         }
     }
 
     fn cpu(&mut self, ts: i64, out: &mut Vec<Sample>) {
-        self.system.refresh_cpu_usage();
-        out.push(Sample::new(
-            "cpu.total.load",
-            ts,
-            self.system.global_cpu_usage().into(),
-        ));
-        for (i, cpu) in self.system.cpus().iter().enumerate() {
-            out.push(Sample::new(
-                format!("cpu.core{i}.load"),
-                ts,
-                cpu.usage().into(),
-            ));
+        let now = core_times();
+        let loads: Vec<f64> = self
+            .cores
+            .iter()
+            .zip(&now)
+            .map(|(before, now)| core_load(before, now))
+            .collect();
+        self.cores = now;
+        if loads.is_empty() {
+            return;
         }
-    }
-
-    fn memory(&mut self, ts: i64, out: &mut Vec<Sample>) {
-        self.system.refresh_memory();
-        out.push(Sample::new(
-            "memory.total",
-            ts,
-            self.system.total_memory() as f64 / MB,
-        ));
-        out.push(Sample::new(
-            "memory.used",
-            ts,
-            self.system.used_memory() as f64 / MB,
-        ));
-        out.push(Sample::new(
-            "memory.available",
-            ts,
-            self.system.available_memory() as f64 / MB,
-        ));
-        out.push(Sample::new(
-            "memory.swap.used",
-            ts,
-            self.system.used_swap() as f64 / MB,
-        ));
-        if let Some((committed, limit)) = commit_charge() {
-            out.push(Sample::new("memory.committed", ts, committed / MB));
-            out.push(Sample::new("memory.commit_limit", ts, limit / MB));
+        let total = loads.iter().sum::<f64>() / loads.len() as f64;
+        out.push(Sample::new("cpu.total.load", ts, total));
+        for (i, load) in loads.into_iter().enumerate() {
+            out.push(Sample::new(format!("cpu.core{i}.load"), ts, load));
         }
     }
 
     fn network(&mut self, ts: i64, out: &mut Vec<Sample>) {
-        self.networks.refresh(true);
         let seconds = self.last_poll.map(|at| at.elapsed().as_secs_f64());
         self.last_poll = Some(Instant::now());
-        for (name, data) in self.networks.iter() {
-            let current = (data.total_received(), data.total_transmitted());
-            let previous = self.counters.insert(name.clone(), current);
+        for Adapter {
+            name,
+            received,
+            sent,
+        } in adapters::read()
+        {
             // Adapters that never moved a byte (virtual ones, mostly) would only add noise.
-            if current == (0, 0) {
+            if (received, sent) == (0, 0) {
                 continue;
             }
+            let previous = self.counters.insert(name.clone(), (received, sent));
             if let (Some(previous), Some(seconds)) = (previous, seconds) {
-                let down = mbit_per_s(counter_delta(previous.0, current.0), seconds);
-                let up = mbit_per_s(counter_delta(previous.1, current.1), seconds);
-                let name = name.to_string_lossy();
+                let down = mbit_per_s(counter_delta(previous.0, received), seconds);
+                let up = mbit_per_s(counter_delta(previous.1, sent), seconds);
                 out.push(Sample::new(format!("net.{name}.down"), ts, down));
                 out.push(Sample::new(format!("net.{name}.up"), ts, up));
             }
         }
     }
+}
 
-    fn drives(&mut self, ts: i64, out: &mut Vec<Sample>) {
-        self.disks.refresh(true);
-        for disk in self.disks.iter() {
-            let total = disk.total_space();
-            if total == 0 {
-                continue;
-            }
-            let mount = disk.mount_point().to_string_lossy();
-            let name = mount.trim_end_matches('\\');
-            let free = disk.available_space();
-            out.push(Sample::new(
-                format!("drive.{name}.free_gb"),
-                ts,
-                free as f64 / GB,
-            ));
-            out.push(Sample::new(
-                format!("drive.{name}.total_gb"),
-                ts,
-                total as f64 / GB,
-            ));
-            let used_pct = (total - free.min(total)) as f64 / total as f64 * 100.0;
-            out.push(Sample::new(format!("drive.{name}.used_pct"), ts, used_pct));
+fn core_times() -> Vec<CoreTimes> {
+    let count = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut cores = vec![CoreTimes::default(); count];
+    let size = size_of_val(cores.as_slice()) as u32;
+    let mut written = 0;
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SystemProcessorPerformanceInformation,
+            cores.as_mut_ptr().cast(),
+            size,
+            &mut written,
+        )
+    };
+    if status != 0 {
+        return Vec::new();
+    }
+    cores.truncate(written as usize / size_of::<CoreTimes>());
+    cores
+}
+
+/// The share of the time between two reads that a core was busy, in percent.
+pub fn core_load(before: &CoreTimes, now: &CoreTimes) -> f64 {
+    let idle = now.IdleTime - before.IdleTime;
+    // Windows counts idle time as kernel time too.
+    let total = now.KernelTime - before.KernelTime + now.UserTime - before.UserTime;
+    if total <= 0 {
+        return 0.0;
+    }
+    ((total - idle) as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+}
+
+fn memory(ts: i64, out: &mut Vec<Sample>) {
+    let mut info = PERFORMANCE_INFORMATION {
+        cb: size_of::<PERFORMANCE_INFORMATION>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetPerformanceInfo(&mut info, info.cb) } == 0 {
+        return;
+    }
+    let mut push = |key: &str, pages: usize| {
+        let bytes = pages as f64 * info.PageSize as f64;
+        out.push(Sample::new(key, ts, bytes / MB));
+    };
+    push("memory.total", info.PhysicalTotal);
+    push("memory.used", info.PhysicalTotal - info.PhysicalAvailable);
+    push("memory.available", info.PhysicalAvailable);
+    push("memory.swap.used", page_files_used());
+    push("memory.committed", info.CommitTotal);
+    push("memory.commit_limit", info.CommitLimit);
+}
+
+/// In pages, over all page files.
+fn page_files_used() -> usize {
+    unsafe extern "system" fn add(
+        used: *mut c_void,
+        file: *mut ENUM_PAGE_FILE_INFORMATION,
+        _path: *const u16,
+    ) -> BOOL {
+        unsafe { *used.cast::<usize>() += (*file).TotalInUse };
+        1
+    }
+    let mut used = 0usize;
+    unsafe { EnumPageFilesW(Some(add), (&raw mut used).cast()) };
+    used
+}
+
+fn drives(ts: i64, out: &mut Vec<Sample>) {
+    // One bit per letter.
+    let present = unsafe { GetLogicalDrives() };
+    for letter in (0..26u8).filter(|bit| present & (1 << bit) != 0) {
+        let name = format!("{}:", char::from(b'A' + letter));
+        let root = wide(&format!("{name}\\"));
+        // Network drives can take seconds to answer, and their space isn't this computer's.
+        let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+        if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE {
+            continue;
         }
+        let (mut free, mut total) = (0u64, 0u64);
+        unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, null_mut()) };
+        // An empty card reader, or a locked drive.
+        if total == 0 {
+            continue;
+        }
+        let used_pct = (total - free.min(total)) as f64 / total as f64 * 100.0;
+        let mut push = |measure: &str, value: f64| {
+            out.push(Sample::new(format!("drive.{name}.{measure}"), ts, value));
+        };
+        push("free_gb", free as f64 / GB);
+        push("total_gb", total as f64 / GB);
+        push("used_pct", used_pct);
     }
 }
 
@@ -155,20 +210,4 @@ pub fn mbit_per_s(bytes: u64, seconds: f64) -> f64 {
         return 0.0;
     }
     bytes as f64 * 8.0 / seconds / 1_000_000.0
-}
-
-/// Committed memory and its limit (RAM + page file), in bytes.
-fn commit_charge() -> Option<(f64, f64)> {
-    let mut info = PERFORMANCE_INFORMATION {
-        cb: size_of::<PERFORMANCE_INFORMATION>() as u32,
-        ..Default::default()
-    };
-    if unsafe { GetPerformanceInfo(&mut info, info.cb) } == 0 {
-        return None;
-    }
-    let page = info.PageSize as f64;
-    Some((
-        info.CommitTotal as f64 * page,
-        info.CommitLimit as f64 * page,
-    ))
 }

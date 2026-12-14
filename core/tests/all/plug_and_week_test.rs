@@ -3,7 +3,7 @@ use rig_core::collectors::power::add_system;
 use rig_core::db::models::{SpeedTest, UsageRecord};
 use rig_core::db::samples::{self, MetricIds};
 use rig_core::db::weekly::{self, WEEK, Week};
-use rig_core::db::{self, maintenance, network, usage};
+use rig_core::db::{self, network, usage};
 use rig_core::sample::Sample;
 
 #[test]
@@ -69,7 +69,6 @@ fn test_week() {
         batch.push(Sample::new("ping.1.1.1.1.loss", ts, celsius - 60.0));
     }
     samples::insert(&mut conn, &mut MetricIds::default(), &batch).unwrap();
-    maintenance::run(&mut conn, now).unwrap();
     for (ago, down_mbps) in [
         (10, Some(90.0)),
         (20, Some(300.0)),

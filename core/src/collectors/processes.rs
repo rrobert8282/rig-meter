@@ -1,54 +1,69 @@
-//! Processes from performance counters: the count, WSL's memory, and CPU and memory per process name. Every
-//! 5 seconds: walking all processes is the most expensive read the collector does.
+//! Processes: the count, WSL's memory, and CPU and memory per process name. Every 5 seconds: walking all processes
+//! is the most expensive read the collector does.
 
-use super::pdh::Query;
+use super::process_list::{Process, ProcessList};
 use crate::db::models::ProcessRow;
 use crate::sample::Sample;
 use std::collections::HashMap;
+use std::time::Instant;
 
 const MB: f64 = 1_048_576.0;
-const WORKING_SET: usize = 0;
-const PROCESSOR_TIME: usize = 1;
-const PROCESS_COUNT: usize = 2;
+/// CPU times are in units of 100 ns.
+const TICKS_PER_SECOND: f64 = 1e7;
+/// Windows lists the time no process used as process 0.
+const IDLE_PID: usize = 0;
 /// How many processes each top list holds.
 pub const TOP: usize = 10;
 
 pub struct Processes {
-    query: Query,
+    list: ProcessList,
     cores: f64,
+    /// CPU time per process id at the last read.
+    previous: HashMap<usize, i64>,
+    read_at: Instant,
 }
 
 impl Processes {
     pub fn new() -> Option<Self> {
-        let query = Query::new(&[
-            r"\Process(*)\Working Set - Private",
-            r"\Process(*)\% Processor Time",
-            r"\System\Processes",
-        ])?;
+        let mut list = ProcessList::default();
+        let processes = list.read();
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        Some(Self {
-            query,
+        (!processes.is_empty()).then(|| Self {
+            list,
             cores: cores as f64,
+            previous: cpu_times(&processes),
+            read_at: Instant::now(),
         })
     }
 
     /// Adds the count and WSL's memory to `out`; returns every process name's usage.
     pub fn poll(&mut self, ts: i64, out: &mut Vec<Sample>) -> Vec<ProcessRow> {
-        if !self.query.collect() {
+        let processes = self.list.read();
+        if processes.is_empty() {
             return Vec::new();
         }
-        let memory = self.query.read(WORKING_SET);
-        let wsl_bytes: f64 = memory
+        let available = self.read_at.elapsed().as_secs_f64() * TICKS_PER_SECOND * self.cores;
+        self.read_at = Instant::now();
+
+        let wsl_bytes: i64 = processes
             .iter()
-            .filter(|(name, _)| is_wsl(name))
-            .map(|(_, bytes)| bytes)
+            .filter(|process| is_wsl(&process.name))
+            .map(|process| process.private_bytes)
             .sum();
-        out.push(Sample::new("memory.wsl", ts, wsl_bytes / MB));
-        if let Some((_, count)) = self.query.read(PROCESS_COUNT).first() {
-            out.push(Sample::new("system.processes", ts, *count));
-        }
-        group(ts, &self.query.read(PROCESSOR_TIME), &memory, self.cores)
+        out.push(Sample::new("memory.wsl", ts, wsl_bytes as f64 / MB));
+        out.push(Sample::new("system.processes", ts, processes.len() as f64));
+
+        let rows = group(ts, &processes, &self.previous, available);
+        self.previous = cpu_times(&processes);
+        rows
     }
+}
+
+fn cpu_times(processes: &[Process]) -> HashMap<usize, i64> {
+    processes
+        .iter()
+        .map(|process| (process.pid, process.cpu_time))
+        .collect()
 }
 
 /// WSL 2's virtual machine runs as `VmmemWSL`; older builds call it `vmmem`.
@@ -56,36 +71,30 @@ pub fn is_wsl(process: &str) -> bool {
     process.to_ascii_lowercase().starts_with("vmmem")
 }
 
-/// Per-instance counters (`chrome`, `chrome#1`, …) summed per name. CPU time is per core, so it's divided by
-/// `cores` to be a share of the whole machine. `_Total` and `Idle` aren't processes.
+/// Processes summed per name. `previous` has the CPU times of the last read, and `available` is the CPU time all
+/// cores had since. A process that started in between counts from the next read.
 pub fn group(
     ts: i64,
-    cpu: &[(String, f64)],
-    memory_bytes: &[(String, f64)],
-    cores: f64,
+    processes: &[Process],
+    previous: &HashMap<usize, i64>,
+    available: f64,
 ) -> Vec<ProcessRow> {
-    let mut rows: HashMap<String, ProcessRow> = HashMap::new();
-    let mut add = |instance: &str, cpu_pct: f64, mem_mb: f64, count: i32| {
-        let name = instance.split_once('#').map_or(instance, |(name, _)| name);
-        if name == "_Total" || name == "Idle" {
-            return;
-        }
-        let row = rows.entry(name.to_owned()).or_insert_with(|| ProcessRow {
+    let mut rows: HashMap<&str, ProcessRow> = HashMap::new();
+    for process in processes.iter().filter(|process| process.pid != IDLE_PID) {
+        let row = rows.entry(&process.name).or_insert_with(|| ProcessRow {
             ts,
-            name: name.to_owned(),
+            name: process.name.clone(),
             count: 0,
             cpu_pct: 0.0,
             mem_mb: 0.0,
         });
-        row.count += count;
-        row.cpu_pct += cpu_pct;
-        row.mem_mb += mem_mb;
-    };
-    for (instance, pct) in cpu {
-        add(instance, pct / cores, 0.0, 1);
-    }
-    for (instance, bytes) in memory_bytes {
-        add(instance, 0.0, bytes / MB, 0);
+        // Windows reuses ids, so a new process can have less time than the one before it.
+        let used = previous
+            .get(&process.pid)
+            .map_or(0, |before| (process.cpu_time - before).max(0));
+        row.count += 1;
+        row.cpu_pct += used as f64 / available * 100.0;
+        row.mem_mb += process.private_bytes as f64 / MB;
     }
     rows.into_values().collect()
 }

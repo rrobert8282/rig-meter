@@ -38,26 +38,19 @@ pub struct TrafficSum {
     pub mbit_per_s: f64,
 }
 
-/// Per-day sums of every network throughput metric with `from <= ts < to`: raw 5-second rows, or 1-minute
-/// rollups' averages. Days are local: `(ts + utc_offset) / 86400`.
+/// Per-day sums of every network throughput metric with `from <= ts < to`. Days are local: `(ts + utc_offset) / 86400`.
 pub fn traffic_sums(
     conn: &mut SqliteConnection,
-    minutes: bool,
     from: i64,
     to: i64,
     utc_offset: i64,
 ) -> QueryResult<Vec<TrafficSum>> {
-    let (table, value) = if minutes {
-        ("samples_1m", "avg")
-    } else {
-        ("samples", "value")
-    };
-    diesel::sql_query(format!(
-        "SELECT metrics.key AS key, (t.ts + ?3) / 86400 AS day, SUM(t.{value}) AS mbit_per_s
-         FROM {table} t JOIN metrics ON metrics.id = t.metric_id
-         WHERE metrics.key LIKE 'net.%' AND t.ts >= ?1 AND t.ts < ?2
-         GROUP BY metrics.key, day"
-    ))
+    diesel::sql_query(
+        "SELECT key, (ts + ?3) / 86400 AS day, SUM(value) AS mbit_per_s
+         FROM samples JOIN metrics ON id = metric_id
+         WHERE key LIKE 'net.%' AND ts >= ?1 AND ts < ?2
+         GROUP BY key, day",
+    )
     .bind::<BigInt, _>(from)
     .bind::<BigInt, _>(to)
     .bind::<BigInt, _>(utc_offset)

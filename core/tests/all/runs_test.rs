@@ -1,10 +1,8 @@
 use chrono::FixedOffset;
-use diesel::SqliteConnection;
 use rig_core::chart;
 use rig_core::collectors::agents::{Parsed, qwen};
-use rig_core::db::samples::{self, MetricIds};
-use rig_core::db::{self, maintenance, models::UsageRecord, usage as store};
-use rig_core::sample::Sample;
+use rig_core::db::{self, models::UsageRecord, usage as store};
+use rig_core::gpu_energy::GpuPower;
 use rig_core::usage::Worker;
 
 fn record(agent: &str, ts: i64, seconds: i64) -> UsageRecord {
@@ -18,23 +16,19 @@ fn record(agent: &str, ts: i64, seconds: i64) -> UsageRecord {
     }
 }
 
-/// A database with the given runs and `(metric, value, from, to)` samples, one every 5 seconds as the writer stores.
-fn database(runs: &[UsageRecord], metrics: &[(&str, f64, i64, i64)]) -> SqliteConnection {
+/// The measured energy of the given runs, stored in order, after `(watts, from, to)` of GPU power, a sample a second.
+fn watt_hours(runs: &[UsageRecord], power: &[(f64, i64, i64)]) -> Option<f64> {
+    let mut gpu_power = GpuPower::default();
+    for &(watts, from, to) in power {
+        (from..=to).for_each(|ts| gpu_power.add(ts, watts));
+    }
     let mut conn = db::open(":memory:").unwrap();
     store::store(&mut conn, runs, &[], &[]).unwrap();
-    for &(key, value, from, to) in metrics {
-        let batch: Vec<Sample> = (from..=to)
-            .step_by(5)
-            .map(|ts| Sample::new(key, ts, value))
-            .collect();
-        samples::insert(&mut conn, &mut MetricIds::default(), &batch).unwrap();
+    // Twice, as when the log is read again: it must not count twice.
+    for _ in 0..2 {
+        store::store_energy(&mut conn, runs, &gpu_power).unwrap();
     }
-    conn
-}
-
-fn wh_after_maintenance(conn: &mut SqliteConnection, now: i64) -> Option<f64> {
-    maintenance::run(conn, now).unwrap();
-    store::totals(conn, 0, None).unwrap().qwen.gpu_wh
+    store::totals(&mut conn, 0, None).unwrap().qwen.gpu_wh
 }
 
 fn assert_close(actual: &[f64], expected: &[f64]) {
@@ -45,51 +39,38 @@ fn assert_close(actual: &[f64], expected: &[f64]) {
 }
 
 #[test]
-fn test_run_energy_counts_only_gpu_power() {
-    let mut conn = database(
-        &[record("qwen", 10_000, 100)],
-        &[
-            ("gpu.power", 360.0, 9_900, 9_995),
-            ("gpu.temp", 4_000.0, 9_900, 9_995),
-        ],
-    );
-    // 360 W for 100 s; a second pass adds nothing.
-    for now in [10_200, 10_260] {
-        assert_close(&[wh_after_maintenance(&mut conn, now).unwrap()], &[10.0]);
-    }
-    let totals = store::totals(&mut conn, 0, None).unwrap();
-    assert_eq!(totals.qwen.measured_output, 100);
-}
+fn test_run_energy() {
+    let runs = [record("qwen", 10_000, 100), record("qwen", 10_060, 100)];
+    let first = [(360.0, 9_901, 10_000)];
+    // 360 W for 100 s.
+    assert_close(&[watt_hours(&runs[..1], &first).unwrap()], &[10.0]);
 
-#[test]
-fn test_queued_run_starts_when_the_previous_ended() {
-    let mut conn = database(
-        &[record("qwen", 10_000, 100), record("qwen", 10_060, 100)],
-        &[
-            ("gpu.power", 360.0, 9_900, 9_995),
-            ("gpu.power", 180.0, 10_000, 10_055),
-        ],
-    );
-    // 10 Wh, then 180 W for the 60 s it had the GPU.
-    assert_close(&[wh_after_maintenance(&mut conn, 10_200).unwrap()], &[13.0]);
+    // The second run waited for the first: 180 W for the 60 s it had the GPU.
+    let both = [first[0], (180.0, 10_001, 10_060)];
+    assert_close(&[watt_hours(&runs, &both).unwrap()], &[13.0]);
 }
 
 #[test]
 fn test_unmeasured_runs() {
-    let power = |from| [("gpu.power", 360.0, from, 9_995)];
     let run = [record("qwen", 10_000, 100)];
+    assert_eq!(watt_hours(&run, &[]), None);
+    assert_eq!(
+        watt_hours(&run, &[(360.0, 9_952, 10_000)]),
+        None,
+        "49 of 100 s"
+    );
+    assert_close(
+        &[watt_hours(&run, &[(360.0, 9_951, 10_000)]).unwrap()],
+        &[10.0],
+    );
+    // Only the last hour is kept.
+    assert_eq!(
+        watt_hours(&run, &[(360.0, 9_901, 10_000), (50.0, 13_700, 13_700)]),
+        None
+    );
 
-    let mut conn = database(&run, &power(9_900));
-    assert_eq!(wh_after_maintenance(&mut conn, 10_030), None, "too recent");
-
-    let mut conn = database(&run, &power(9_955));
-    assert_eq!(wh_after_maintenance(&mut conn, 10_200), None, "45 of 100 s");
-
-    let mut conn = database(&run, &power(9_950));
-    assert_close(&[wh_after_maintenance(&mut conn, 10_200).unwrap()], &[10.0]);
-
-    let mut conn = database(&[record("qwen", 10_000, 0)], &power(9_900));
-    assert_eq!(wh_after_maintenance(&mut conn, 10_200), None, "no length");
+    let unknown_length = [record("qwen", 10_000, 0)];
+    assert_eq!(watt_hours(&unknown_length, &[(360.0, 9_901, 10_000)]), None);
 }
 
 #[test]
@@ -101,7 +82,8 @@ fn test_activity() {
         record("claude", 900, 0),
         record("qwen", 1_000, 60),
     ];
-    let mut conn = database(&records, &[]);
+    let mut conn = db::open(":memory:").unwrap();
+    store::store(&mut conn, &records, &[], &[]).unwrap();
     let mut activity = |worker| store::activity(&mut conn, worker, 0, 2_000).unwrap();
     // 300 s apart is still one stretch, 400 isn't.
     assert_eq!(activity(Worker::Claude), [(100, 200), (200, 500)]);

@@ -9,15 +9,6 @@ pub struct NewSample {
     pub value: f64,
 }
 
-/// One minute or hour of a metric.
-#[derive(Debug, Clone, Copy, PartialEq, Queryable)]
-pub struct Rollup {
-    pub ts: i64,
-    pub min: f64,
-    pub avg: f64,
-    pub max: f64,
-}
-
 /// One Claude API request or one Qwen tool call.
 #[derive(Debug, Clone, Default, PartialEq, Insertable)]
 #[diesel(table_name = super::schema::usage_records)]

@@ -1,9 +1,8 @@
 //! The range picked in the top bar (Live · 24 h · 7 d · 30 d) and the chart values for it: the live window, or
-//! minute rollups from the database averaged into the chart's slots.
+//! minutes from the database averaged into the chart's slots.
 
 use crate::chart;
-use crate::db::samples::{self, Resolution};
-use crate::db::usage;
+use crate::db::{samples, usage};
 use crate::live::{Live, WINDOW};
 use crate::usage::Worker;
 use chrono::Utc;
@@ -147,7 +146,7 @@ impl History {
     }
 }
 
-/// `range` up to `to` from minute rollups, averaged into `WINDOW` slots.
+/// `range` up to `to` from minutes, averaged into `WINDOW` slots.
 pub fn load(
     conn: &mut SqliteConnection,
     key: &str,
@@ -155,9 +154,6 @@ pub fn load(
     to: i64,
 ) -> QueryResult<Vec<f64>> {
     let from = to - range.seconds();
-    let minutes: Vec<(i64, f64)> = samples::rollups(conn, Resolution::Minute, key, from, to)?
-        .into_iter()
-        .map(|rollup| (rollup.ts, rollup.avg))
-        .collect();
+    let minutes = samples::series(conn, key, from, to)?;
     Ok(chart::resample(&minutes, from, to, WINDOW))
 }

@@ -32,16 +32,22 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 embed-resource = "3.0.12"
 slint-build = "1.19.1"
 
+# Slint brings word dictionaries for six Asian scripts: see vendor/icu_segmenter_data/src/lib.rs. After a Slint update
+# that needs another version, cargo warns that the patch is unused and the full data comes back.
+[patch.crates-io]
+icu_segmenter_data = { path = "vendor/icu_segmenter_data" }
+
+# Size first: "s" draws as fast as 3 and is 3.6 MB smaller; "z" saves 1 MB more but draws up to 60 % slower.
 [profile.release]
+opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
 
-# Full debug info, mostly from dependencies, adds ~300 MB to every .exe.
-# Line tables keep file and line numbers in our panics and backtraces.
+# Small build folders: 364 MB for the tests instead of 611. Panics still name their file and line; a rebuild after an
+# edit takes 4 s instead of 2.
 [profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
 debug = false
+strip = "debuginfo"
+incremental = false

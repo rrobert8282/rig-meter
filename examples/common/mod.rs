@@ -7,7 +7,6 @@ use rig_core::collectors::wifi::{Connection, Wifi};
 use rig_core::collectors::{Hardware, SharedHardware, SharedProcesses, speedtest};
 use rig_core::config::Config;
 use rig_core::db;
-use rig_core::db::maintenance;
 use rig_core::db::models::{Event, ProcessRow, UsageRecord};
 use rig_core::db::samples::{self, MetricIds};
 use rig_core::db::weekly::WEEK;
@@ -285,7 +284,6 @@ fn store_weeks(conn: &mut diesel::SqliteConnection) {
         }
     }
     samples::insert(conn, &mut MetricIds::default(), &batch).expect("samples are stored");
-    maintenance::run(conn, now).expect("maintenance runs");
 }
 
 fn processes() -> Vec<ProcessRow> {

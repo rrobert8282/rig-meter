@@ -58,7 +58,7 @@ pub fn traffic_per_day(sums: &[TrafficSum], seconds: f64) -> BTreeMap<i64, Traff
     days
 }
 
-/// The last `CHART_DAYS` local days, oldest first; today from raw rows, earlier days from minute rollups.
+/// The last `CHART_DAYS` local days, oldest first.
 pub fn load_traffic(
     conn: &mut SqliteConnection,
     now: i64,
@@ -66,18 +66,8 @@ pub fn load_traffic(
 ) -> Result<Vec<(i64, Traffic)>, db::Error> {
     let today = (now + utc_offset).div_euclid(DAY);
     let first_day = today - CHART_DAYS + 1;
-    let today_start = today * DAY - utc_offset;
-    let earlier = network::traffic_sums(
-        conn,
-        true,
-        first_day * DAY - utc_offset,
-        today_start,
-        utc_offset,
-    )?;
-    let raw = network::traffic_sums(conn, false, today_start, now + 1, utc_offset)?;
-
-    let mut days = traffic_per_day(&earlier, 60.0);
-    days.extend(traffic_per_day(&raw, BUCKET_SECONDS as f64));
+    let sums = network::traffic_sums(conn, first_day * DAY - utc_offset, now + 1, utc_offset)?;
+    let days = traffic_per_day(&sums, BUCKET_SECONDS as f64);
     Ok((first_day..=today)
         .map(|day| (day, days.get(&day).copied().unwrap_or_default()))
         .collect())

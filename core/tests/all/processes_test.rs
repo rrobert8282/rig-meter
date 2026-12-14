@@ -1,7 +1,8 @@
-use rig_core::collectors::processes::{group, top};
-use rig_core::collectors::processes::{largest, process_label};
+use rig_core::collectors::process_list::Process;
+use rig_core::collectors::processes::{group, largest, process_label, top};
 use rig_core::db::models::ProcessRow;
 use rig_core::db::{self, maintenance, processes};
+use std::collections::HashMap;
 
 const MB: f64 = 1_048_576.0;
 
@@ -21,31 +22,34 @@ fn find<'a>(rows: &'a [ProcessRow], name: &str) -> &'a ProcessRow {
 
 #[test]
 fn test_group_by_name() {
-    let instance = |name: &str, value: f64| (name.to_owned(), value);
-    let cpu = [
-        instance("chrome", 100.0),
-        instance("chrome#1", 60.0),
-        instance("code", 20.0),
-        instance("_Total", 400.0),
-        instance("Idle", 200.0),
+    let process = |pid, name: &str, cpu_time, mb: f64| Process {
+        pid,
+        name: name.into(),
+        cpu_time,
+        private_bytes: (mb * MB) as i64,
+    };
+    let processes = [
+        process(0, "", 900, 0.0),
+        process(1, "chrome", 350, 100.0),
+        process(2, "chrome", 160, 50.0),
+        process(3, "code", 30, 30.0),
+        process(4, "new", 80, 5.0),
+        process(5, "reused id", 10, 1.0),
     ];
-    let memory = [
-        instance("chrome", 100.0 * MB),
-        instance("chrome#1", 50.0 * MB),
-        instance("code", 30.0 * MB),
-        instance("_Total", 999.0 * MB),
-    ];
-    let mut rows = group(7, &cpu, &memory, 4.0);
+    let previous = HashMap::from([(0, 100), (1, 100), (2, 10), (3, 0), (5, 70)]);
+    let mut rows = group(7, &processes, &previous, 1000.0);
     rows.sort_by(|a, b| a.name.cmp(&b.name));
-    // Per-core time over 4 cores: 160 % of one core is 40 % of the machine.
     assert_eq!(
         rows,
         [
+            // 250 + 150 of the 1000 available.
             ProcessRow {
                 count: 2,
                 ..row(7, "chrome", 40.0, 150.0)
             },
-            row(7, "code", 5.0, 30.0),
+            row(7, "code", 3.0, 30.0),
+            row(7, "new", 0.0, 5.0),
+            row(7, "reused id", 0.0, 1.0),
         ]
     );
 }

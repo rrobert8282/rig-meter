@@ -43,26 +43,6 @@ diesel::table! {
 }
 
 diesel::table! {
-    samples_1h (metric_id, ts) {
-        metric_id -> Integer,
-        ts -> BigInt,
-        min -> Double,
-        avg -> Double,
-        max -> Double,
-    }
-}
-
-diesel::table! {
-    samples_1m (metric_id, ts) {
-        metric_id -> Integer,
-        ts -> BigInt,
-        min -> Double,
-        avg -> Double,
-        max -> Double,
-    }
-}
-
-diesel::table! {
     source_offsets (path) {
         path -> Text,
         byte_offset -> BigInt,
@@ -113,8 +93,6 @@ diesel::table! {
 
 diesel::joinable!(run_energy -> usage_records (record_id));
 diesel::joinable!(samples -> metrics (metric_id));
-diesel::joinable!(samples_1h -> metrics (metric_id));
-diesel::joinable!(samples_1m -> metrics (metric_id));
 diesel::joinable!(tool_calls -> usage_records (record_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
@@ -123,8 +101,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     process_snaps,
     run_energy,
     samples,
-    samples_1h,
-    samples_1m,
     source_offsets,
     speed_tests,
     tool_calls,
