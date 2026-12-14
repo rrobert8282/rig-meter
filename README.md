@@ -18,12 +18,26 @@ with WSL), so reports from Intel CPUs, AMD GPUs, laptops and Wi-Fi help the most
 
 ## Getting started
 
-1. Build it from WSL, as described in [Building](#building); `tools/install.sh` puts `rig-meter.exe` on the desktop and
-   opens it.
+1. Download `rig-meter.exe` from [Releases](https://github.com/rrobert8282/rig-meter/releases), put it where you like and
+   open it: there is no installer. Or [build it yourself](#building).
 2. For CPU temperature, CPU power and fans, set up [LibreHardwareMonitor](#librehardwaremonitor-lhm). Everything else
    works without it.
 3. Claude Code and opencode are found by themselves, on Windows or in WSL. Set your electricity price, internet plan and
    the rest in the [configuration](#configuration).
+
+It runs a speed test every 2 hours, about 420 MB a day: set `speedtest_minutes = 0` on a metered connection.
+
+**Windows may warn about an unknown publisher,** because the `.exe` isn't signed: "More info", then "Run anyway". GitHub
+builds each release from the code in this repository, and you can check that your download is that file:
+
+```bash
+gh attestation verify rig-meter.exe --repo rrobert8282/rig-meter   # with GitHub's command line tool
+```
+
+or compare `Get-FileHash rig-meter.exe` in PowerShell with the release's `.sha256` file.
+
+**To update,** close the app and replace the `.exe`. Your history and settings are in `%APPDATA%\rig-meter`, so they stay.
+**To remove it,** switch off "Launch on startup" on the Settings page, then delete the `.exe` and that folder.
 
 ## Metrics
 
@@ -523,6 +537,8 @@ core/
     fixtures/          sample input
 vendor/
   icu_segmenter_data/  a dependency of Slint without its 3 MB of dictionaries: see its src/lib.rs
+.github/workflows/
+  release.yml          builds and publishes the .exe when a version tag is pushed
 tools/
   build.sh             the release .exe, with target/ kept small
   install.sh           build, back up the data, update the desktop .exe
@@ -648,7 +664,7 @@ the `.exe` (panic messages hold source paths), and it clears `target/` first whe
 
 `#![windows_subsystem = "windows"]` in `main.rs` so no console window opens.
 
-To install or update, run `tools/install.sh`. It builds the release `.exe`, closes the app if it's open (as if with the
+To install or update your own build, run `tools/install.sh`. It builds the release `.exe`, closes the app if it's open (as if with the
 X, so the last readings are saved), copies the database and settings to `%APPDATA%\rig-meter\backup`, replaces
 `rig-meter.exe` on the desktop and opens it. The history isn't in the `.exe`, so updating never loses it. Only the
 backup from before the latest update is kept. To restore it, close the app, delete `rig-meter.db*` and copy the
@@ -658,6 +674,9 @@ backup's files back.
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, which needs no admin rights. The registry is the only place it's
 kept: the page reads it there, so it also shows "Off" when the entry was switched off in Task Manager or the `.exe`
 has moved since (switch it on again from the new place).
+
+**Releases** are built by GitHub (`.github/workflows/release.yml`) when a tag like `v0.1.0` is pushed. Set `version` in
+`Cargo.toml` first, and write the release notes as the tag's message: `git tag -a v0.1.0`.
 
 The icon (a live chart on a dark card, in the default look's colours) is drawn by `tools/make_icon.py` with the Python
 standard library; run it again after changing the design. `build.rs` embeds `ui/icon.ico` in the `.exe` with

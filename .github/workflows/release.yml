@@ -1,0 +1,52 @@
+# Pushing a tag like v0.1.0 builds rig-meter.exe and publishes it on the Releases page. The tag's message becomes the
+# release notes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # sign the proof of where the .exe was built
+  attestations: write   # store it
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag must match the version in Cargo.toml
+        run: grep -qx "version = \"${TAG#v}\"" Cargo.toml
+
+      - name: Install the Windows linker and Rust target
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy mingw-w64
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Build
+        run: |
+          tools/build.sh
+          git diff --exit-code Cargo.lock
+          mkdir dist
+          cp target/x86_64-pc-windows-gnu/release/rig-meter.exe dist/
+          cd dist && sha256sum rig-meter.exe | tee rig-meter.exe.sha256
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/rig-meter.exe
+
+      - name: Publish
+        run: |
+          # checkout leaves out an annotated tag's message.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          prerelease=()
+          if [[ $TAG == v0.* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" dist/* --title "rig-meter $TAG" --notes-from-tag --verify-tag "${prerelease[@]}"
