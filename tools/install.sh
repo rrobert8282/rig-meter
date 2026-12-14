@@ -7,16 +7,21 @@ cd "$(dirname "$0")/.."
 tools/build.sh
 exe=$(wslpath -w target/x86_64-pc-windows-gnu/release/rig-meter.exe)
 
-# No double quotes in here: they don't survive the trip to powershell.exe.
 update=$(cat <<'POWERSHELL'
 $ErrorActionPreference = 'Stop'
 $target = Join-Path ([Environment]::GetFolderPath('Desktop')) 'rig-meter.exe'
 $data = Join-Path $env:APPDATA 'rig-meter'
 $backup = Join-Path $data 'backup'
 
-# Closed like with the X, never killed: the app saves its last readings on the way out.
+# Closed like with the X, never killed: the app saves its last readings on the way out. Not with CloseMainWindow: while
+# the app is minimised that picks a hidden helper window of winit's, and without it the app can't quit any more.
+Add-Type -Namespace Win -Name User32 -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+'@
+$WM_CLOSE = 0x10
 foreach ($app in Get-Process rig-meter -ErrorAction SilentlyContinue) {
-    $null = $app.CloseMainWindow()
+    $null = [Win.User32]::PostMessage([Win.User32]::FindWindow('Window Class', 'rig-meter'), $WM_CLOSE, 0, 0)
     if (-not $app.WaitForExit(15000)) { throw 'rig-meter did not close. Close it and run this again.' }
 }
 
@@ -35,5 +40,6 @@ Start-Process $target
 Write-Output ('Updated and opened ' + $target)
 POWERSHELL
 )
-powershell.exe -NoProfile -Command "\$source = '$exe'
-$update" | tr -d '\r'
+# Encoded, because quotes don't survive the trip to powershell.exe.
+command=$(printf '%s\n' "\$ProgressPreference = 'SilentlyContinue'" "\$source = '$exe'" "$update" | iconv -t UTF-16LE | base64 -w0)
+powershell.exe -NoProfile -EncodedCommand "$command" | tr -d '\r'
