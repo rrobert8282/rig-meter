@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --release
+tools/build.sh
 exe=$(wslpath -w target/x86_64-pc-windows-gnu/release/rig-meter.exe)
 
 # No double quotes in here: they don't survive the trip to powershell.exe.

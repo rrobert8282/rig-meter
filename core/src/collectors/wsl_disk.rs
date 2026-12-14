@@ -5,7 +5,7 @@ use crate::registry;
 use crate::sample::Sample;
 use std::path::Path;
 
-const DISTROS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
+pub const DISTROS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
 /// The name every distro's disk had before Windows started noting it.
 const DEFAULT_FILE: &str = "ext4.vhdx";
 const GB: f64 = 1_073_741_824.0;

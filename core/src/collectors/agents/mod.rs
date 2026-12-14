@@ -2,6 +2,7 @@
 //! the log of its sandboxed runs gained since last time and sends the new records to the writer.
 
 pub mod claude;
+pub mod locate;
 pub mod log_file;
 pub mod opencode;
 pub mod qwen;
@@ -79,16 +80,17 @@ pub fn spawn(
 }
 
 fn run(
-    paths: config::Agents,
+    mut paths: config::Agents,
     mut offsets: HashMap<String, u64>,
     status: Status,
     db: Sender<Message>,
 ) {
-    let mut opencode = opencode::Reader::new(
-        paths.opencode_db.clone(),
-        std::env::temp_dir().join("rig-meter"),
-    );
+    let mut opencode = opencode::Reader::new(std::env::temp_dir().join("rig-meter"));
     loop {
+        if locate::incomplete(&paths) {
+            let homes = locate::homes(status.wsl_running.load(Ordering::Relaxed));
+            locate::fill_in(&mut paths, &homes);
+        }
         let mut batch = Batch::default();
         if reachable(&paths.claude_projects, &status) {
             for path in transcripts(&paths.claude_projects) {
@@ -174,7 +176,7 @@ fn read_opencode(
 ) {
     let key = path.to_string_lossy().into_owned();
     let start = offsets.get(&key).copied().unwrap_or(0) as i64;
-    let read = reader.read_new(start, |parsed| batch.add(parsed, status));
+    let read = reader.read_new(path, start, |parsed| batch.add(parsed, status));
     if let Some(end) = read.ok().filter(|&end| end != start) {
         batch.offsets.push((key.clone(), end));
         offsets.insert(key, end as u64);

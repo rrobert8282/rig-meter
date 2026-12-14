@@ -106,16 +106,19 @@ fn test_reader_sees_wal_and_reads_incrementally() {
     );
     assert!(dir.path().join("opencode.db-wal").exists());
 
-    let mut reader = opencode::Reader::new(source.clone(), dir.path().join("copy"));
+    let mut reader = opencode::Reader::new(dir.path().join("copy"));
     let mut found = Vec::new();
-    let since = reader.read_new(0, |p| found.push(p)).unwrap();
+    let since = reader.read_new(&source, 0, |p| found.push(p)).unwrap();
     assert_eq!(since, 2000);
     assert_eq!(found.len(), 2);
     assert_eq!(record(found.pop().unwrap()).input, 10);
 
     // Nothing changed: no copy, no rows.
     let mut found = Vec::new();
-    assert_eq!(reader.read_new(since, |p| found.push(p)).unwrap(), 2000);
+    assert_eq!(
+        reader.read_new(&source, since, |p| found.push(p)).unwrap(),
+        2000
+    );
     assert!(found.is_empty());
 
     // The message finished (more tokens) and another arrived.
@@ -132,13 +135,16 @@ fn test_reader_sees_wal_and_reads_incrementally() {
         &message("assistant", 3400, 5, 2, 0, 0, 0),
     );
     let mut found = Vec::new();
-    assert_eq!(reader.read_new(since, |p| found.push(p)).unwrap(), 3500);
+    assert_eq!(
+        reader.read_new(&source, since, |p| found.push(p)).unwrap(),
+        3500
+    );
     let outputs: Vec<i64> = found.into_iter().map(|p| record(p).output).collect();
     assert_eq!(outputs, [7, 2]);
 
     // No database (opencode not installed) is an error the agents thread skips.
-    let mut missing = opencode::Reader::new(dir.path().join("none.db"), dir.path().join("copy2"));
-    assert!(missing.read_new(0, |_| {}).is_err());
+    let missing = dir.path().join("none.db");
+    assert!(reader.read_new(&missing, 0, |_| {}).is_err());
 }
 
 fn rec(key: &str, ts: i64, agent: &str, output: i64) -> UsageRecord {

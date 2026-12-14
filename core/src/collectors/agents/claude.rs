@@ -150,10 +150,10 @@ fn blocks(content: Option<Content>) -> Vec<Block> {
     }
 }
 
-/// The last part of a Linux path: `/home/user/code/rig-meter` → `rig-meter`.
+/// The last part of a Linux or Windows path: `/home/user/code/rig-meter` → `rig-meter`.
 pub fn folder_name(path: &str) -> String {
-    path.trim_end_matches('/')
-        .rsplit('/')
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
         .to_owned()

@@ -31,7 +31,7 @@ document: each phase updates it, so this file can go once everything is merged.
 - **WSL disk:** size of each distro's `.vhdx`, found through the registry (`HKCU\...\Lxss`). A file size read doesn't
   wake WSL.
 - **Wi-Fi** (`wlanapi`): signal, link speed, channel and network name, on the Network page, only while connected.
-  This PC is on Ethernet, so only "not connected" can be checked now; connected is tested later.
+  The development PC is on Ethernet, so only "not connected" can be checked now; connected is tested later.
 
 ### 3. Agents: more from the logs already read
 
@@ -84,7 +84,7 @@ Already visible, to be tried first:
 #### Result
 
 CPU is in million cycles a second (`QueryThreadCycleTime`; thread times move in 15.6 ms steps, too coarse here). At
-this PC's 3.7 GHz, 37 M is 1 % of one core.
+the development PC's 3.7 GHz, 37 M is 1 % of one core.
 
 | What | Before | After | What's left is |
 |---|---|---|---|
@@ -124,7 +124,7 @@ Tried or measured, and not taken:
 
 ## Left out
 
-- **Battery:** this PC has none.
+- **Battery:** nothing to test it on.
 - **Public IP:** not part of what was agreed, and it would need another outside request.
 
 ## Definition of done, per phase

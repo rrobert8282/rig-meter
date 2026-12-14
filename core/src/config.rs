@@ -19,7 +19,8 @@ pub struct Config {
     pub ui: Ui,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Empty paths for Claude Code and opencode are looked for (`agents::locate`); without one, a helper's log isn't read.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Agents {
     pub claude_projects: PathBuf,
@@ -27,19 +28,6 @@ pub struct Agents {
     pub opencode_db: PathBuf,
     /// Runs the opencode-mcp helper makes in a sandbox, which never reach `opencode_db`.
     pub opencode_runs: PathBuf,
-}
-
-impl Default for Agents {
-    fn default() -> Self {
-        Self {
-            claude_projects: r"\\wsl.localhost\Ubuntu\home\user\.claude\projects".into(),
-            qwen_usage: r"\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl".into(),
-            opencode_db: r"\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db"
-                .into(),
-            opencode_runs: r"\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl"
-                .into(),
-        }
-    }
 }
 
 /// API prices per model id, which may leave out a date at its end. Models that aren't here have no cost.

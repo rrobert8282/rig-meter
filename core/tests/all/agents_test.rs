@@ -223,6 +223,7 @@ fn test_claude_folder_name() {
     assert_eq!(claude::folder_name("/a/b/c/"), "c");
     assert_eq!(claude::folder_name("rig-meter"), "rig-meter");
     assert_eq!(claude::folder_name("/home/u/proj/app"), "app");
+    assert_eq!(claude::folder_name(r"C:\code\app"), "app");
 }
 
 #[test]

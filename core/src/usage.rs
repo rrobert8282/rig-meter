@@ -10,7 +10,7 @@ pub const SUBAGENT: &str = "subagent";
 pub const QWEN: &str = "qwen";
 pub const OPENCODE: &str = "opencode";
 pub const DAY: i64 = 86_400;
-/// The same estimate `stats.py` uses, so both report the same savings.
+/// A usual estimate for English and code.
 const CHARS_PER_TOKEN: f64 = 3.5;
 
 fn sum(a: Option<f64>, b: Option<f64>) -> Option<f64> {
@@ -176,8 +176,8 @@ impl Totals {
         (self.qwen.requests > 0).then(|| self.qwen.ok as f64 / self.qwen.requests as f64 * 100.0)
     }
 
-    /// As the qwen-mcp `stats.py` computes it: the tokens Qwen handled minus what Claude read back. It ignores
-    /// Claude's instructions and reviews, so it's an upper bound.
+    /// The tokens Qwen handled minus what Claude read back. It ignores Claude's instructions and reviews, so it's an
+    /// upper bound.
     pub fn tokens_saved(&self) -> f64 {
         (self.qwen.input + self.qwen.output) as f64
             - self.qwen.returned_chars as f64 / CHARS_PER_TOKEN

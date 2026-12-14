@@ -133,29 +133,28 @@ type FileState = (Option<SystemTime>, u64);
 
 /// Copies the database when it changed and reads it from there.
 pub struct Reader {
-    source: PathBuf,
     copy_dir: PathBuf,
     /// Modification time and length of the database and its WAL at the last copy.
     copied: Option<[FileState; 2]>,
 }
 
 impl Reader {
-    pub fn new(source: PathBuf, copy_dir: PathBuf) -> Self {
+    pub fn new(copy_dir: PathBuf) -> Self {
         Self {
-            source,
             copy_dir,
             copied: None,
         }
     }
 
-    /// Messages changed after `since` (ms), each passed to `found`. Returns the new `since`, unchanged when nothing
+    /// Messages in `source` changed after `since` (ms), each passed to `found`. Returns the new `since`, unchanged when nothing
     /// changed. A missing database is an error; the caller treats it as "nothing yet".
     pub fn read_new(
         &mut self,
+        source: &Path,
         since: i64,
         mut found: impl FnMut(Parsed),
     ) -> Result<i64, crate::db::Error> {
-        let Some((copy, state)) = self.copy_if_changed()? else {
+        let Some((copy, state)) = self.copy_if_changed(source)? else {
             return Ok(since);
         };
         let mut conn = SqliteConnection::establish(&copy.to_string_lossy())?;
@@ -175,9 +174,9 @@ impl Reader {
     }
 
     /// The copy's path and the source's state when it changed since the last read (or there's none yet).
-    fn copy_if_changed(&self) -> io::Result<Option<(PathBuf, [FileState; 2])>> {
-        let wal = with_suffix(&self.source, "-wal");
-        let state = [stat(&self.source)?, stat(&wal).unwrap_or((None, 0))];
+    fn copy_if_changed(&self, source: &Path) -> io::Result<Option<(PathBuf, [FileState; 2])>> {
+        let wal = with_suffix(source, "-wal");
+        let state = [stat(source)?, stat(&wal).unwrap_or((None, 0))];
         if self.copied == Some(state) {
             return Ok(None);
         }
@@ -186,7 +185,7 @@ impl Reader {
         let copy_wal = with_suffix(&copy, "-wal");
         // A stale shared-memory index from the last copy would describe the old WAL.
         let _ = fs::remove_file(with_suffix(&copy, "-shm"));
-        fs::copy(&self.source, &copy)?;
+        fs::copy(source, &copy)?;
         if fs::copy(&wal, &copy_wal).is_err() {
             let _ = fs::remove_file(&copy_wal);
         }

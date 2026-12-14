@@ -212,12 +212,7 @@ fn agents_database() -> diesel::SqliteConnection {
         dedupe_key: format!("{agent}{i}"),
         ts: unix_now() - i * 7_000,
         agent: agent.into(),
-        project: if i % 2 == 0 {
-            "rig-meter"
-        } else {
-            "my-app"
-        }
-        .into(),
+        project: if i % 2 == 0 { "rig-meter" } else { "my-app" }.into(),
         session: Some(format!("session {}", i % 3)),
         model: model.into(),
         ..Default::default()

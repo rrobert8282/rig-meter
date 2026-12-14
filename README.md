@@ -1,17 +1,29 @@
 # rig-meter
 
-A personal Windows desktop app, written in Rust, that watches this PC: CPU, GPU, memory, storage, network speed and
-quality, power use and cost, temperatures, and the tokens my coding agents spend (Claude Code and the local Qwen
+A small Windows desktop app, written in Rust, that watches your PC: CPU, GPU, memory, storage, network speed and
+quality, power use and cost, temperatures, and the tokens your coding agents spend (Claude Code, opencode and a local
 model). It answers, at a glance:
 
 1. Is the machine healthy right now? (load, temperatures, free space, throttling)
-2. How fast and how stable is my internet, and has it been getting worse?
+2. How fast and how stable is the internet connection, and has it been getting worse?
 3. How much power does the PC draw, and what does that cost per day / month?
 4. What happened at a given time? (history of every metric, top processes)
-5. How many tokens did the agents spend, and did delegating to Qwen pay off?
+5. How many tokens did the agents spend, and did delegating to a local model pay off?
 
-Everything stays on this PC in one SQLite file. The only network traffic it creates is ping and the scheduled speed
+Everything stays on your PC in one SQLite file. The only internet traffic it creates is ping and the scheduled speed
 test, both configurable and both can be turned off.
+
+Feedback and bug reports are welcome: open an issue. It has been used on one PC so far (AMD CPU, NVIDIA GPU, Windows 11
+with WSL), so reports from Intel CPUs, AMD GPUs, laptops and Wi-Fi help the most.
+
+## Getting started
+
+1. Build it from WSL, as described in [Building](#building); `tools/install.sh` puts `rig-meter.exe` on the desktop and
+   opens it.
+2. For CPU temperature, CPU power and fans, set up [LibreHardwareMonitor](#librehardwaremonitor-lhm). Everything else
+   works without it.
+3. Claude Code and opencode are found by themselves, on Windows or in WSL. Set your electricity price, internet plan and
+   the rest in the [configuration](#configuration).
 
 ## Metrics
 
@@ -117,8 +129,8 @@ keeps working.
 ### Wi-Fi
 
 `wlanapi`, every 5 seconds while the app runs. Recent Windows 11 versions answer "access denied" unless desktop apps
-may use the location; the Network page then says so. Only "not connected" has been checked on this PC, which is on
-Ethernet. Nothing is stored.
+may use the location; the Network page then says so. Only "not connected" has been checked so far, on a
+PC with Ethernet. Nothing is stored.
 
 ### WSL disks
 
@@ -170,12 +182,16 @@ Energy is the sum of the stored minutes. A sleeping or closed PC writes no rows,
 
 ### Agents (token meter)
 
-The original purpose of this project, kept as one page. It only reads log files that already exist inside WSL
-(distro `Ubuntu`), reached from Windows through `\\wsl.localhost\Ubuntu\...`.
+It only reads log files that already exist, on Windows or inside WSL, reached through `\\wsl.localhost\<distro>\...`.
+
+Claude Code's and opencode's paths are empty in the config by default, and then looked for in the Windows home folder
+and, once WSL runs, in the homes of the default distro (`agents/locate.rs`). The first one found is read; to read
+another, set its path. The other two logs come from helpers (MCP servers that hand work to a local model) and are read
+only when their path is set. Any helper that writes the same lines works.
 
 #### Claude Code transcripts
 
-`\\wsl.localhost\Ubuntu\home\user\.claude\projects\<project-dir>\<session-id>.jsonl`, one JSON object per line.
+`~/.claude/projects/<project-dir>/<session-id>.jsonl`, one JSON object per line.
 `<project-dir>` is the working folder with `/` replaced by `-` (e.g. `-home-user-code-my-app`).
 Subagents write their own files in `<project-dir>\<session-id>\subagents\agent-*.jsonl`, with `isSidechain: true` and the
 parent's `sessionId`. The `memory/` and `<session-id>/tool-results/` folders are not transcripts: skip them.
@@ -208,7 +224,7 @@ and 7 days are shown because Claude's plans limit usage over those windows; the 
 
 #### Qwen usage log
 
-`\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl`, one line per tool call:
+`qwen_usage` in the config, one line per call to the local model:
 
 ```json
 {"ts": "2026-12-01T22:21:13", "project": "/home/user/code/my-app", "tool": "qwen_edit_file",
@@ -217,7 +233,7 @@ and 7 days are shown because Claude's plans limit usage over those windows; the 
 
 `ts` is local time without a zone. `status` is `ok`, `error` or `fail`. `returned_chars` is what Claude had to read back.
 
-**Tokens saved (estimate),** as `stats.py` computes it: `in_tokens + out_tokens - returned_chars / 3.5`. That's the
+**Tokens saved (estimate),** computed as `in_tokens + out_tokens - returned_chars / 3.5`. That's the
 tokens Qwen handled minus what Claude read of her answer. It ignores the instructions Claude wrote and the diffs Claude
 reviewed, so it is an upper bound; the UI labels it that way.
 
@@ -231,7 +247,7 @@ The log has no id, so a record's key is `qwen:<ts>:<tool>:<in>:<out>:<returned>`
 
 #### opencode database
 
-`\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db`, opencode's own SQLite database (it has no
+`~/.local/share/opencode/opencode.db`, opencode's own SQLite database (it has no
 usage log). Each assistant row of the `message` table has JSON `data` with `modelID`, `path.cwd` (the project
 folder), `time.created` (Unix ms) and `tokens` (`input`, `output`, `reasoning`, `cache.read`, `cache.write`). A record
 is one message: key `opencode:<message id>`, session `session_id`, output = output + reasoning. User messages and
@@ -246,7 +262,7 @@ changes, and the store keeps its largest counts.
 
 #### opencode runs log
 
-`\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl`. When Claude delegates to opencode, the opencode-mcp
+`opencode_runs` in the config. When Claude delegates to opencode, the opencode-mcp
 helper runs it in a sandbox whose home folder is thrown away, so those messages never reach `opencode.db`. The helper
 logs one line per finished run instead, in the Qwen log's format. Both sources add up to the opencode numbers, and no
 run is in both. A run counts as one request and one session, whatever its number of steps, with `opencode_run` in the
@@ -270,7 +286,7 @@ model column because the log doesn't name the model. Runs without tokens count n
 Built with [Slint](https://slint.dev): declarative `.slint` markup compiled into the binary, a single
 small `.exe` with no webview, and styling that is fully ours (no OS look to fight). Slint has no chart widget, so
 charts are drawn with its `Path` element from SVG path strings that Rust builds; that keeps them cheap and
-pixel-exact. Slint's royalty-free license covers a personal desktop app.
+pixel-exact. Slint's royalty-free license covers a desktop app like this one.
 
 **Renderer: software, not GPU.** Measured in phase 0 with a 600-point chart redrawn every second:
 
@@ -477,7 +493,8 @@ core/
       disk_io.rs       disk throughput and active time (PDH)
       process_list.rs  every running process, from one Windows call
       processes.rs     process count, WSL memory, CPU and memory per process name
-      agents/          the agents thread: log_file.rs (incremental reads), claude.rs, qwen.rs, opencode.rs
+      agents/          the agents thread: locate.rs (finds the files), log_file.rs (incremental reads), claude.rs,
+                       qwen.rs, opencode.rs
       gpu.rs           NVML (NVIDIA)
       lhm.rs           LibreHardwareMonitor: CPU sensors, thermals, GPU fallback
       plug.rs          the smart plug; http.rs has the requests it shares with lhm.rs
@@ -507,6 +524,7 @@ core/
 vendor/
   icu_segmenter_data/  a dependency of Slint without its 3 MB of dictionaries: see its src/lib.rs
 tools/
+  build.sh             the release .exe, with target/ kept small
   install.sh           build, back up the data, update the desktop .exe
   make_icon.py         draws ui/icon.png and ui/icon.ico
 ```
@@ -573,10 +591,10 @@ folder.
 
 ```toml
 [agents]
-claude_projects = '\\wsl.localhost\Ubuntu\home\user\.claude\projects'
-qwen_usage = '\\wsl.localhost\Ubuntu\home\user\tools\qwen-mcp\usage.jsonl'
-opencode_db = '\\wsl.localhost\Ubuntu\home\user\.local\share\opencode\opencode.db'
-opencode_runs = '\\wsl.localhost\Ubuntu\home\user\tools\opencode-mcp\usage.jsonl'
+claude_projects = ''         # empty = looked for; or e.g. '\\wsl.localhost\Ubuntu\home\user\.claude\projects'
+opencode_db = ''             # the same
+qwen_usage = ''              # a helper's log; empty = none
+opencode_runs = ''           # the same
 
 [sensors]
 lhm_url = 'http://localhost:8085/data.json'
@@ -622,8 +640,11 @@ The app is a Windows binary, built from WSL. `.cargo/config.toml` sets the targe
 sudo apt install mingw-w64                       # once: the Windows linker
 rustup target add x86_64-pc-windows-gnu          # once
 cargo install diesel_cli --no-default-features --features sqlite-bundled   # once, for schema changes
-cargo build --release   # target/x86_64-pc-windows-gnu/release/rig-meter.exe, a single file
+tools/build.sh   # target/x86_64-pc-windows-gnu/release/rig-meter.exe, a single file
 ```
+
+`tools/build.sh` is `cargo build --release` plus two things cargo doesn't do: it keeps your home folder's name out of
+the `.exe` (panic messages hold source paths), and it clears `target/` first when that has grown past 4 GB.
 
 `#![windows_subsystem = "windows"]` in `main.rs` so no console window opens.
 
@@ -650,11 +671,13 @@ cargo test -p rig-core alerts_test    # one area
 ```
 
 Plain `cargo test` runs the same tests but also builds the app and the examples: about 2.1 GB. A release build takes
-about 1.5 GB. Updating crates or Rust leaves old builds behind; `cargo clean` removes everything.
+about 1.5 GB. Cargo never deletes old builds, so changing crates, settings or Rust versions
+adds up to many GB: `tools/build.sh` clears them past 4 GB, and `cargo clean` does at any time.
 
 The tests are one program, `core/tests/all`, because each file directly in `core/tests/` would link its own copy of
 the crate.
 
+- `agents/locate.rs`: which home wins, paths already set, files that appear later.
 - `collectors/agents/*`: parse sample lines: usage lines, non-assistant lines, unknown fields, a broken line, missing
   optional fields, subagent and `<synthetic>` lines, timestamps with an offset, Qwen local times.
 - Agent log reading: incremental reads with a temp file. Append lines, append a partial line then finish it,
