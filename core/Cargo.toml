@@ -2,6 +2,7 @@
 name = "rig-core"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 # The tests are all in tests/all: without this, cargo links one more program with no tests in it.
 [lib]

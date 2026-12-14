@@ -11,6 +11,7 @@ diesel = { version = "2.4.0", default-features = false, features = ["sqlite"] }
 name = "rig-meter"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 # The tests are in core/tests: without this, cargo links two more programs with no tests in them.
 [lib]

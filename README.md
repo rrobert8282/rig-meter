@@ -286,7 +286,7 @@ model column because the log doesn't name the model. Runs without tokens count n
 Built with [Slint](https://slint.dev): declarative `.slint` markup compiled into the binary, a single
 small `.exe` with no webview, and styling that is fully ours (no OS look to fight). Slint has no chart widget, so
 charts are drawn with its `Path` element from SVG path strings that Rust builds; that keeps them cheap and
-pixel-exact. Slint's royalty-free license covers a desktop app like this one.
+pixel-exact. Slint's royalty-free license covers desktop apps (see [License](#license)).
 
 **Renderer: software, not GPU.** Measured in phase 0 with a 600-point chart redrawn every second:
 
@@ -725,3 +725,10 @@ the crate.
 - Tier 2 metrics (listed above).
 - Remote access, multiple PCs, or a web dashboard.
 - Controlling anything (fan curves, power plans, killing processes): rig-meter only watches.
+
+## License
+
+[MIT](LICENSE). `vendor/icu_segmenter_data` keeps its own, the [Unicode License](vendor/icu_segmenter_data/LICENSE).
+Slint is used under its royalty-free license, which asks for this badge to stay on the project's page:
+
+[<img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" width="140">](https://slint.dev)
