@@ -20,6 +20,7 @@ mod plug_and_week_test;
 mod processes_test;
 mod runs_test;
 mod sensors_test;
+mod single_instance_test;
 mod startup_test;
 mod usage_test;
 mod writer_test;

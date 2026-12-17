@@ -4,6 +4,7 @@ use rig_core::collectors::{self, agents, background, event_log, ping, speedtest}
 use rig_core::config::{self, Config};
 use rig_core::db::{self, network, writer};
 use rig_core::history::History;
+use rig_core::single_instance::{self, Instance};
 use rig_core::startup::Startup;
 use rig_meter::agents_page::AgentsPage;
 use rig_meter::network_page::NetworkPage;
@@ -21,6 +22,11 @@ use std::collections::HashMap;
 use std::sync::mpsc;
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Kept until the writer has saved its last bucket, so the next copy never opens the history while it's in use.
+    let Some(_instance) = Instance::claim(single_instance::NAME) else {
+        single_instance::show_open_window();
+        return Ok(());
+    };
     // Problems never stop the app: it runs with what works and says what doesn't.
     let mut problems = Vec::new();
     let config = load_config().unwrap_or_else(|err| {

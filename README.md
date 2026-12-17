@@ -486,6 +486,7 @@ core/
     registry.rs        reading the user's registry
     notify.rs          Windows notifications
     startup.rs         launch at login, through the registry
+    single_instance.rs one copy at a time: a second launch shows the open window and quits
     thermals.rs        the Thermals page's rows: grouped sensors with min / max
     usage.rs           token sums, ranges, per-day bars, table sorting
     live.rs            in-memory ring buffers (last 10 min at 1 s) for live charts
@@ -725,6 +726,7 @@ the crate.
 - `collectors/event_log.rs`: each kind of event from its XML, others ignored, nothing read twice from the real log.
 - Drive health from the LHM fixture, each drive and GPU alert at its limit (`hardware_test.rs`).
 - `startup.rs`: on, off, another copy's entry, switched off in Task Manager, all under a throwaway registry key.
+- `single_instance.rs`: a second copy refused, the next one allowed once the first has quit, under throwaway names.
 - `format.rs`, `status.rs`, `chart.rs`, `live.rs`: number formats and rounding edges, levels at their thresholds,
   chart paths (gaps break lines and areas, a lone point is a dash), the 10-minute window and stale values.
 - `history.rs`: pill order, a day of minutes into slots with the gaps left empty, Live reading memory.

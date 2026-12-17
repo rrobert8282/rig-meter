@@ -15,6 +15,7 @@ pub mod network_history;
 pub mod notify;
 mod registry;
 pub mod sample;
+pub mod single_instance;
 pub mod startup;
 pub mod status;
 pub mod thermals;
