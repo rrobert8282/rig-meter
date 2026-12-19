@@ -18,7 +18,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The tag must match the version in Cargo.toml
         run: grep -qx "version = \"${TAG#v}\"" Cargo.toml
@@ -39,7 +39,7 @@ jobs:
           cp target/x86_64-pc-windows-gnu/release/rig-meter.exe dist/
           cd dist && sha256sum rig-meter.exe | tee rig-meter.exe.sha256
 
-      - uses: actions/attest@v4
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/rig-meter.exe
 

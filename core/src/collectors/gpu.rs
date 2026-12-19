@@ -5,6 +5,7 @@ use crate::sample::Sample;
 use nvml_wrapper::Nvml;
 use nvml_wrapper::bitmasks::device::ThrottleReasons;
 use nvml_wrapper::enum_wrappers::device::{Clock, TemperatureSensor};
+use std::path::{Path, PathBuf};
 
 const MB: f64 = 1_048_576.0;
 
@@ -31,6 +32,13 @@ impl Limit {
     }
 }
 
+/// The driver's own copy. By name alone, Windows looks first beside the `.exe`, and in a Downloads folder anyone's
+/// `nvml.dll` could be waiting there.
+fn library() -> Option<PathBuf> {
+    let windows = std::env::var_os("SystemRoot")?;
+    Some(Path::new(&windows).join(r"System32\nvml.dll"))
+}
+
 pub struct Gpu {
     nvml: Nvml,
     pub name: String,
@@ -39,7 +47,10 @@ pub struct Gpu {
 impl Gpu {
     /// The first NVIDIA GPU, if the driver and one are present.
     pub fn new() -> Option<Self> {
-        let nvml = Nvml::init().ok()?;
+        let nvml = Nvml::builder()
+            .lib_path(library()?.as_os_str())
+            .init()
+            .ok()?;
         let name = nvml.device_by_index(0).ok()?.name().ok()?;
         Some(Self { nvml, name })
     }
