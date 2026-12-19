@@ -9,7 +9,7 @@ diesel = { version = "2.4.0", default-features = false, features = ["sqlite"] }
 
 [package]
 name = "rig-meter"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 
